@@ -1,4 +1,5 @@
 mod manifest;
+mod ppm;
 
 use std::path::Path;
 
@@ -25,13 +26,9 @@ fn main() -> Result<()> {
     let mut store = Store::new(&engine, ());
     let instance = Instance::new(&mut store, &module, &[])?;
 
-    // TODO read a real image
-    let (w, h) = (2u32, 2u32);
-    let mut px: Vec<u8> = vec![
-        255, 0, 0, 255, /**/ 0, 255, 0, 255, //
-        0, 0, 255, 255, /**/ 255, 255, 255, 255,
-    ];
-    println!("before {px:?}");
+    let mut img = ppm::read(&args[2])?;
+    let (w, h) = (img.width, img.height);
+    let px = &mut img.rgba;
 
     let memory = instance
         .get_memory(&mut store, "memory")
@@ -42,14 +39,14 @@ fn main() -> Result<()> {
 
     let len = px.len() as i32;
     let ptr = alloc.call(&mut store, len)?;
-    memory.write(&mut store, ptr as usize, &px)?;
+    memory.write(&mut store, ptr as usize, px)?;
     let rc = process.call(&mut store, (ptr, len, w as i32, h as i32))?;
     if rc != 0 {
         bail!("process returned {rc}");
     }
-    memory.read(&store, ptr as usize, &mut px)?;
+    memory.read(&store, ptr as usize, px)?;
     dealloc.call(&mut store, (ptr, len))?;
 
-    println!("after  {px:?}");
+    ppm::write(&args[3], &img)?;
     Ok(())
 }
