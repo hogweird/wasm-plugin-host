@@ -8,6 +8,7 @@ authors.workspace = true
 
 [dependencies]
 anyhow = "1.0"
+png = "0.18"
 serde = { version = "1.0", features = ["derive"] }
 toml = "0.9"
 wasmtime = { version = "39", default-features = false, features = ["cranelift", "wat", "runtime", "std", "parallel-compilation"] }

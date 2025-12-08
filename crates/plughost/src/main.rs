@@ -1,5 +1,5 @@
+mod image;
 mod manifest;
-mod ppm;
 
 use std::path::Path;
 
@@ -26,7 +26,7 @@ fn main() -> Result<()> {
     let mut store = Store::new(&engine, ());
     let instance = Instance::new(&mut store, &module, &[])?;
 
-    let mut img = ppm::read(&args[2])?;
+    let mut img = image::load_png(Path::new(&args[2]))?;
     let (w, h) = (img.width, img.height);
     let px = &mut img.rgba;
 
@@ -47,6 +47,6 @@ fn main() -> Result<()> {
     memory.read(&store, ptr as usize, px)?;
     dealloc.call(&mut store, (ptr, len))?;
 
-    ppm::write(&args[3], &img)?;
+    image::save_png(Path::new(&args[3]), &img)?;
     Ok(())
 }
