@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/plughost", "plugins/rust/*"]
+members = ["crates/*", "plugins/rust/*"]
 resolver = "3"
 
 [workspace.package]

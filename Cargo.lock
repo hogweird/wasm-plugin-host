@@ -439,6 +439,9 @@ dependencies = [
 [[package]]
 name = "grayscale"
 version = "0.1.0"
+dependencies = [
+ "plugin-abi",
+]
 
 [[package]]
 name = "hashbrown"
@@ -477,6 +480,9 @@ dependencies = [
 [[package]]
 name = "invert"
 version = "0.1.0"
+dependencies = [
+ "plugin-abi",
+]
 
 [[package]]
 name = "is_terminal_polyfill"
@@ -592,6 +598,10 @@ dependencies = [
  "toml",
  "wasmtime",
 ]
+
+[[package]]
+name = "plugin-abi"
+version = "0.1.0"
 
 [[package]]
 name = "png"

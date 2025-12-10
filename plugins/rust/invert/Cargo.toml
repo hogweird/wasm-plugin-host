@@ -7,3 +7,6 @@ authors.workspace = true
 
 [lib]
 crate-type = ["cdylib"]
+
+[dependencies]
+plugin-abi = { path = "../../../crates/plugin-abi" }

@@ -1,0 +1,10 @@
+[package]
+name = "plugin-abi"
+version = "0.1.0"
+description = "guest side of the plughost image filter ABI"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
