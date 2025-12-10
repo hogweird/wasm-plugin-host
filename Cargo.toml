@@ -7,3 +7,11 @@ edition = "2024"
 rust-version = "1.89"
 license = "MIT"
 authors = ["hogweird"]
+
+# small wasm for the plugins: scripts/build-plugins.sh
+[profile.plugin]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
