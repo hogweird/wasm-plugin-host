@@ -1,6 +1,7 @@
 //! Guest side of the plughost filter ABI.
 //!
-//! A plugin exports `memory`, `alloc`, `dealloc` and `process`. The host
+//! A plugin exports `memory`, `plugin_abi_version`, `alloc`, `dealloc` and
+//! `process`. The host
 //! allocates a buffer inside the plugin, copies RGBA8 pixels in, calls
 //! `process(ptr, len, width, height)` and copies the result back out.
 //!
@@ -11,10 +12,15 @@
 
 use std::alloc::Layout;
 
+/// Bumped whenever the export signatures change.
+pub const ABI_VERSION: i32 = 1;
+
 pub mod status {
     pub const OK: i32 = 0;
     /// len doesn't match width * height * 4, or null pointer
     pub const BAD_INPUT: i32 = 1;
+    /// plugin specific failures start here
+    pub const PLUGIN_ERROR: i32 = 16;
 }
 
 pub struct Image<'a> {
@@ -79,6 +85,11 @@ pub unsafe fn run(
 #[macro_export]
 macro_rules! export_filter {
     ($f:path) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn plugin_abi_version() -> i32 {
+            $crate::ABI_VERSION
+        }
+
         #[unsafe(no_mangle)]
         pub extern "C" fn alloc(len: usize) -> *mut u8 {
             $crate::alloc(len)

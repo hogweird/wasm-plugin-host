@@ -5,6 +5,16 @@ use wasmtime::{Engine, Instance, Module, Store};
 
 use crate::manifest::Manifest;
 
+pub const ABI_VERSION: i32 = 1;
+
+fn describe_status(rc: i32) -> &'static str {
+    match rc {
+        1 => "bad input (buffer length does not match width*height*4)",
+        16.. => "plugin specific error",
+        _ => "unknown error",
+    }
+}
+
 pub struct Plugin {
     pub manifest: Manifest,
     pub wasm_path: PathBuf,
@@ -37,6 +47,14 @@ impl Plugin {
         let mut store = Store::new(&self.engine, ());
         let instance = Instance::new(&mut store, &self.module, &[])?;
 
+        let version = instance
+            .get_typed_func::<(), i32>(&mut store, "plugin_abi_version")
+            .context("not a plughost plugin (no plugin_abi_version export)")?
+            .call(&mut store, ())?;
+        if version != ABI_VERSION {
+            bail!("plugin speaks ABI v{version}, host speaks v{ABI_VERSION}");
+        }
+
         let memory = instance
             .get_memory(&mut store, "memory")
             .context("plugin does not export memory")?;
@@ -45,12 +63,15 @@ impl Plugin {
         let process =
             instance.get_typed_func::<(i32, i32, i32, i32), i32>(&mut store, "process")?;
 
-        let len = rgba.len() as i32;
+        let len = i32::try_from(rgba.len()).context("image too large for a 32-bit plugin")?;
         let ptr = alloc.call(&mut store, len)?;
+        if ptr == 0 {
+            bail!("plugin could not allocate {len} bytes");
+        }
         memory.write(&mut store, ptr as usize, rgba)?;
         let rc = process.call(&mut store, (ptr, len, width as i32, height as i32))?;
         if rc != 0 {
-            bail!("process returned {rc}");
+            bail!("process() failed with code {rc}: {}", describe_status(rc));
         }
         memory.read(&store, ptr as usize, rgba)?;
         dealloc.call(&mut store, (ptr, len))?;
