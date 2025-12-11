@@ -34,14 +34,15 @@ fn main() -> Result<()> {
         } => {
             let plugin = plugin::Plugin::load(&manifest)?;
             let mut img = image::load_png(&input)?;
-            plugin.process(&mut img.rgba, img.width, img.height)?;
+            let stats = plugin.process(&mut img.rgba, img.width, img.height)?;
             image::save_png(&output, &img)?;
             eprintln!(
-                "{} {}: {} -> {}",
+                "{} {}: {} -> {} (fuel used: {})",
                 plugin.manifest.name,
                 plugin.manifest.version,
                 input.display(),
-                output.display()
+                output.display(),
+                stats.fuel_used
             );
         }
     }

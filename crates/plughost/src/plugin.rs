@@ -1,11 +1,20 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use wasmtime::{Engine, Instance, Module, Store};
+use wasmtime::{Config, Engine, Instance, Module, Store, Trap};
 
 use crate::manifest::Manifest;
 
 pub const ABI_VERSION: i32 = 1;
+
+/// Fuel for one run when the manifest doesn't say. Roughly one unit per
+/// wasm instruction, so this is a couple of seconds of work at most.
+pub const DEFAULT_FUEL: u64 = 2_000_000_000;
+
+#[derive(Debug)]
+pub struct RunStats {
+    pub fuel_used: u64,
+}
 
 fn describe_status(rc: i32) -> &'static str {
     match rc {
@@ -31,7 +40,9 @@ impl Plugin {
         let dir = manifest_path.parent().unwrap_or(Path::new("."));
         let wasm_path = dir.join(&manifest.entry);
 
-        let engine = Engine::default();
+        let mut config = Config::new();
+        config.consume_fuel(true);
+        let engine = Engine::new(&config)?;
         let module = Module::from_file(&engine, &wasm_path)
             .with_context(|| format!("loading {}", wasm_path.display()))?;
         Ok(Plugin {
@@ -43,38 +54,55 @@ impl Plugin {
     }
 
     /// Run the filter over an RGBA8 buffer in place.
-    pub fn process(&self, rgba: &mut [u8], width: u32, height: u32) -> Result<()> {
+    pub fn process(&self, rgba: &mut [u8], width: u32, height: u32) -> Result<RunStats> {
+        let budget = self.manifest.capabilities.fuel.unwrap_or(DEFAULT_FUEL);
         let mut store = Store::new(&self.engine, ());
-        let instance = Instance::new(&mut store, &self.module, &[])?;
+        store.set_fuel(budget)?;
+        match self.run(&mut store, rgba, width, height) {
+            Ok(()) => Ok(RunStats {
+                fuel_used: budget - store.get_fuel()?,
+            }),
+            Err(e) if e.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) => {
+                bail!(
+                    "plugin '{}' ran out of fuel (budget {budget}); raise `fuel` in the manifest",
+                    self.manifest.name
+                )
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn run(&self, store: &mut Store<()>, rgba: &mut [u8], width: u32, height: u32) -> Result<()> {
+        let instance = Instance::new(&mut *store, &self.module, &[])?;
 
         let version = instance
-            .get_typed_func::<(), i32>(&mut store, "plugin_abi_version")
+            .get_typed_func::<(), i32>(&mut *store, "plugin_abi_version")
             .context("not a plughost plugin (no plugin_abi_version export)")?
-            .call(&mut store, ())?;
+            .call(&mut *store, ())?;
         if version != ABI_VERSION {
             bail!("plugin speaks ABI v{version}, host speaks v{ABI_VERSION}");
         }
 
         let memory = instance
-            .get_memory(&mut store, "memory")
+            .get_memory(&mut *store, "memory")
             .context("plugin does not export memory")?;
-        let alloc = instance.get_typed_func::<i32, i32>(&mut store, "alloc")?;
-        let dealloc = instance.get_typed_func::<(i32, i32), ()>(&mut store, "dealloc")?;
+        let alloc = instance.get_typed_func::<i32, i32>(&mut *store, "alloc")?;
+        let dealloc = instance.get_typed_func::<(i32, i32), ()>(&mut *store, "dealloc")?;
         let process =
-            instance.get_typed_func::<(i32, i32, i32, i32), i32>(&mut store, "process")?;
+            instance.get_typed_func::<(i32, i32, i32, i32), i32>(&mut *store, "process")?;
 
         let len = i32::try_from(rgba.len()).context("image too large for a 32-bit plugin")?;
-        let ptr = alloc.call(&mut store, len)?;
+        let ptr = alloc.call(&mut *store, len)?;
         if ptr == 0 {
             bail!("plugin could not allocate {len} bytes");
         }
-        memory.write(&mut store, ptr as usize, rgba)?;
-        let rc = process.call(&mut store, (ptr, len, width as i32, height as i32))?;
+        memory.write(&mut *store, ptr as usize, rgba)?;
+        let rc = process.call(&mut *store, (ptr, len, width as i32, height as i32))?;
         if rc != 0 {
             bail!("process() failed with code {rc}: {}", describe_status(rc));
         }
-        memory.read(&store, ptr as usize, rgba)?;
-        dealloc.call(&mut store, (ptr, len))?;
+        memory.read(&*store, ptr as usize, rgba)?;
+        dealloc.call(&mut *store, (ptr, len))?;
         Ok(())
     }
 }
