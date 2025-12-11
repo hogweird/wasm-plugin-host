@@ -1,3 +1,4 @@
+mod error;
 mod image;
 mod manifest;
 mod plugin;

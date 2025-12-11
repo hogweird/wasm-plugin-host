@@ -602,6 +602,7 @@ dependencies = [
  "clap",
  "png",
  "serde",
+ "thiserror",
  "toml",
  "wasmtime",
 ]

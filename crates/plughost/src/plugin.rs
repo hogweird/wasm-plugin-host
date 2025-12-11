@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use wasmtime::{Config, Engine, Instance, Module, ResourceLimiter, Store, Trap};
 
+use crate::error::PluginError;
 use crate::manifest::Manifest;
 
 pub const ABI_VERSION: i32 = 1;
@@ -51,14 +52,6 @@ pub struct RunStats {
     pub fuel_used: u64,
 }
 
-fn describe_status(rc: i32) -> &'static str {
-    match rc {
-        1 => "bad input (buffer length does not match width*height*4)",
-        16.. => "plugin specific error",
-        _ => "unknown error",
-    }
-}
-
 pub struct Plugin {
     pub manifest: Manifest,
     pub wasm_path: PathBuf,
@@ -88,6 +81,10 @@ impl Plugin {
         })
     }
 
+    fn name(&self) -> String {
+        self.manifest.name.clone()
+    }
+
     /// Run the filter over an RGBA8 buffer in place.
     pub fn process(&self, rgba: &mut [u8], width: u32, height: u32) -> Result<RunStats> {
         let budget = self.manifest.capabilities.fuel.unwrap_or(DEFAULT_FUEL);
@@ -101,54 +98,92 @@ impl Plugin {
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);
         store.set_fuel(budget)?;
+
         match self.run(&mut store, rgba, width, height) {
             Ok(()) => Ok(RunStats {
                 fuel_used: budget - store.get_fuel()?,
             }),
-            Err(e) if e.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) => {
-                bail!(
-                    "plugin '{}' ran out of fuel (budget {budget}); raise `fuel` in the manifest",
-                    self.manifest.name
-                )
+            Err(e) => {
+                // a refused grow usually surfaces as an unreachable trap
+                // (rust's alloc error handler) or a null from alloc, both
+                // of which are less useful than saying it hit the limit
+                if let Some(wanted) = store.data().limits.refused {
+                    return Err(PluginError::MemoryLimit {
+                        plugin: self.name(),
+                        wanted: wanted as u64,
+                        limit: max_memory,
+                    }
+                    .into());
+                }
+                if e.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) {
+                    return Err(PluginError::OutOfFuel {
+                        plugin: self.name(),
+                        budget,
+                    }
+                    .into());
+                }
+                if e.is::<PluginError>() {
+                    return Err(e);
+                }
+                Err(PluginError::Trap {
+                    plugin: self.name(),
+                    source: e,
+                }
+                .into())
             }
-            Err(e) => match store.data().limits.refused {
-                Some(wanted) => bail!(
-                    "plugin '{}' hit its memory limit: tried to grow to {wanted} bytes, limit is {max_memory}",
-                    self.manifest.name
-                ),
-                None => Err(e),
-            },
         }
     }
 
     fn run(&self, store: &mut Store<HostState>, rgba: &mut [u8], width: u32, height: u32) -> Result<()> {
         let instance = Instance::new(&mut *store, &self.module, &[])?;
+        let missing = |export| PluginError::MissingExport {
+            plugin: self.name(),
+            export,
+        };
 
         let version = instance
             .get_typed_func::<(), i32>(&mut *store, "plugin_abi_version")
-            .context("not a plughost plugin (no plugin_abi_version export)")?
+            .map_err(|_| missing("plugin_abi_version"))?
             .call(&mut *store, ())?;
         if version != ABI_VERSION {
-            bail!("plugin speaks ABI v{version}, host speaks v{ABI_VERSION}");
+            return Err(PluginError::AbiMismatch {
+                plugin: self.name(),
+                found: version,
+                expected: ABI_VERSION,
+            }
+            .into());
         }
 
         let memory = instance
             .get_memory(&mut *store, "memory")
-            .context("plugin does not export memory")?;
-        let alloc = instance.get_typed_func::<i32, i32>(&mut *store, "alloc")?;
-        let dealloc = instance.get_typed_func::<(i32, i32), ()>(&mut *store, "dealloc")?;
-        let process =
-            instance.get_typed_func::<(i32, i32, i32, i32), i32>(&mut *store, "process")?;
+            .ok_or_else(|| missing("memory"))?;
+        let alloc = instance
+            .get_typed_func::<i32, i32>(&mut *store, "alloc")
+            .map_err(|_| missing("alloc"))?;
+        let dealloc = instance
+            .get_typed_func::<(i32, i32), ()>(&mut *store, "dealloc")
+            .map_err(|_| missing("dealloc"))?;
+        let process = instance
+            .get_typed_func::<(i32, i32, i32, i32), i32>(&mut *store, "process")
+            .map_err(|_| missing("process"))?;
 
         let len = i32::try_from(rgba.len()).context("image too large for a 32-bit plugin")?;
         let ptr = alloc.call(&mut *store, len)?;
         if ptr == 0 {
-            bail!("plugin could not allocate {len} bytes");
+            return Err(PluginError::AllocFailed {
+                plugin: self.name(),
+                size: len as u64,
+            }
+            .into());
         }
         memory.write(&mut *store, ptr as usize, rgba)?;
         let rc = process.call(&mut *store, (ptr, len, width as i32, height as i32))?;
         if rc != 0 {
-            bail!("process() failed with code {rc}: {}", describe_status(rc));
+            return Err(PluginError::Status {
+                plugin: self.name(),
+                code: rc,
+            }
+            .into());
         }
         memory.read(&*store, ptr as usize, rgba)?;
         dealloc.call(&mut *store, (ptr, len))?;

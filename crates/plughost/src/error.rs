@@ -1,0 +1,88 @@
+use std::fmt;
+
+/// Things a plugin can do wrong at runtime. Host-side failures (bad paths,
+/// unreadable pngs) stay as plain anyhow errors.
+#[derive(Debug, thiserror::Error)]
+pub enum PluginError {
+    #[error("plugin '{plugin}' ran out of fuel (budget {budget}); raise `fuel` in the manifest")]
+    OutOfFuel { plugin: String, budget: u64 },
+
+    #[error(
+        "plugin '{plugin}' hit its memory limit: tried to grow to {}, limit is {}",
+        Bytes(*wanted),
+        Bytes(*limit)
+    )]
+    MemoryLimit {
+        plugin: String,
+        wanted: u64,
+        limit: u64,
+    },
+
+    #[error("plugin '{plugin}' does not export `{export}` (is it built against plugin-abi?)")]
+    MissingExport {
+        plugin: String,
+        export: &'static str,
+    },
+
+    #[error("plugin '{plugin}' speaks ABI v{found}, this host speaks v{expected}")]
+    AbiMismatch {
+        plugin: String,
+        found: i32,
+        expected: i32,
+    },
+
+    #[error("plugin '{plugin}' could not allocate {} for the image", Bytes(*size))]
+    AllocFailed { plugin: String, size: u64 },
+
+    #[error("plugin '{plugin}' failed with status {code}: {}", describe_status(*code))]
+    Status { plugin: String, code: i32 },
+
+    #[error("plugin '{plugin}' trapped")]
+    Trap {
+        plugin: String,
+        #[source]
+        source: anyhow::Error,
+    },
+}
+
+pub fn describe_status(code: i32) -> &'static str {
+    match code {
+        1 => "bad input (buffer length does not match width*height*4)",
+        16.. => "plugin specific error",
+        _ => "unknown status",
+    }
+}
+
+/// 1258291 -> "1.2 MiB"
+pub struct Bytes(pub u64);
+
+impl fmt::Display for Bytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
+        let mut v = self.0 as f64;
+        let mut u = 0;
+        while v >= 1024.0 && u < UNITS.len() - 1 {
+            v /= 1024.0;
+            u += 1;
+        }
+        if u == 0 {
+            write!(f, "{} B", self.0)
+        } else if v.fract() == 0.0 {
+            write!(f, "{v} {}", UNITS[u])
+        } else {
+            write!(f, "{v:.1} {}", UNITS[u])
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Bytes;
+
+    #[test]
+    fn bytes() {
+        assert_eq!(Bytes(12).to_string(), "12 B");
+        assert_eq!(Bytes(16 << 20).to_string(), "16 MiB");
+        assert_eq!(Bytes(1245184).to_string(), "1.2 MiB");
+    }
+}
