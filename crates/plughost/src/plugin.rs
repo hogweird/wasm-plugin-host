@@ -67,15 +67,23 @@ impl Plugin {
             .with_context(|| format!("parsing {}", manifest_path.display()))?;
         let dir = manifest_path.parent().unwrap_or(Path::new("."));
         let wasm_path = dir.join(&manifest.entry);
+        let wasm = std::fs::read(&wasm_path)
+            .with_context(|| format!("reading {}", wasm_path.display()))?;
+        let mut plugin = Plugin::from_parts(manifest, &wasm)
+            .with_context(|| format!("loading {}", wasm_path.display()))?;
+        plugin.wasm_path = wasm_path;
+        Ok(plugin)
+    }
 
+    /// Manifest plus module bytes (binary or text format).
+    pub fn from_parts(manifest: Manifest, wasm: &[u8]) -> Result<Plugin> {
         let mut config = Config::new();
         config.consume_fuel(true);
         let engine = Engine::new(&config)?;
-        let module = Module::from_file(&engine, &wasm_path)
-            .with_context(|| format!("loading {}", wasm_path.display()))?;
+        let module = Module::new(&engine, wasm)?;
         Ok(Plugin {
             manifest,
-            wasm_path,
+            wasm_path: PathBuf::new(),
             engine,
             module,
         })
