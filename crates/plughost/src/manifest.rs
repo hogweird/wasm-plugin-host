@@ -17,9 +17,46 @@ pub struct Capabilities {
     pub env: Vec<String>,
     #[serde(default)]
     pub clock: bool,
-    /// bytes
-    pub memory: Option<u64>,
+    /// linear memory cap: bytes, or a string like "16MiB"
+    pub memory: Option<ByteSize>,
     pub fuel: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ByteSize(pub u64);
+
+impl ByteSize {
+    pub fn parse(s: &str) -> Option<ByteSize> {
+        let s = s.trim();
+        let split = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+        let (num, unit) = s.split_at(split);
+        let n: u64 = num.parse().ok()?;
+        let mul = match unit.trim() {
+            "" | "B" => 1,
+            "KiB" | "K" => 1 << 10,
+            "MiB" | "M" => 1 << 20,
+            "GiB" | "G" => 1 << 30,
+            _ => return None,
+        };
+        n.checked_mul(mul).map(ByteSize)
+    }
+}
+
+impl<'de> Deserialize<'de> for ByteSize {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Int(u64),
+            Str(String),
+        }
+        match Raw::deserialize(d)? {
+            Raw::Int(n) => Ok(ByteSize(n)),
+            Raw::Str(s) => ByteSize::parse(&s).ok_or_else(|| {
+                serde::de::Error::custom(format!("bad size {s:?}, expected e.g. \"16MiB\""))
+            }),
+        }
+    }
 }
 
 impl Manifest {
@@ -63,6 +100,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(m.capabilities.env, vec!["HOME"]);
-        assert_eq!(m.capabilities.memory, Some(1 << 20));
+        assert_eq!(m.capabilities.memory, Some(ByteSize(1 << 20)));
+    }
+
+    #[test]
+    fn sizes() {
+        assert_eq!(ByteSize::parse("16MiB"), Some(ByteSize(16 << 20)));
+        assert_eq!(ByteSize::parse("512 KiB"), Some(ByteSize(512 << 10)));
+        assert_eq!(ByteSize::parse("4096"), Some(ByteSize(4096)));
+        assert_eq!(ByteSize::parse("1GiB"), Some(ByteSize(1 << 30)));
+        assert_eq!(ByteSize::parse("lots"), None);
+        assert_eq!(ByteSize::parse("12 parsecs"), None);
     }
 }

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use wasmtime::{Config, Engine, Instance, Module, Store, Trap};
+use wasmtime::{Config, Engine, Instance, Module, ResourceLimiter, Store, Trap};
 
 use crate::manifest::Manifest;
 
@@ -10,6 +10,41 @@ pub const ABI_VERSION: i32 = 1;
 /// Fuel for one run when the manifest doesn't say. Roughly one unit per
 /// wasm instruction, so this is a couple of seconds of work at most.
 pub const DEFAULT_FUEL: u64 = 2_000_000_000;
+
+pub const DEFAULT_MEMORY: u64 = 64 << 20;
+
+/// Store data. Only limits for now.
+struct HostState {
+    limits: Limits,
+}
+
+struct Limits {
+    max_memory: usize,
+    /// set when a grow was refused, so the error can say why the plugin died
+    refused: Option<usize>,
+}
+
+impl ResourceLimiter for Limits {
+    fn memory_growing(&mut self, _current: usize, desired: usize, _max: Option<usize>) -> Result<bool> {
+        if desired > self.max_memory {
+            self.refused = Some(desired);
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    fn table_growing(&mut self, _current: usize, desired: usize, _max: Option<usize>) -> Result<bool> {
+        Ok(desired <= 100_000)
+    }
+
+    fn instances(&self) -> usize {
+        1
+    }
+
+    fn memories(&self) -> usize {
+        1
+    }
+}
 
 #[derive(Debug)]
 pub struct RunStats {
@@ -56,7 +91,15 @@ impl Plugin {
     /// Run the filter over an RGBA8 buffer in place.
     pub fn process(&self, rgba: &mut [u8], width: u32, height: u32) -> Result<RunStats> {
         let budget = self.manifest.capabilities.fuel.unwrap_or(DEFAULT_FUEL);
-        let mut store = Store::new(&self.engine, ());
+        let max_memory = self.manifest.capabilities.memory.map_or(DEFAULT_MEMORY, |m| m.0);
+        let state = HostState {
+            limits: Limits {
+                max_memory: max_memory as usize,
+                refused: None,
+            },
+        };
+        let mut store = Store::new(&self.engine, state);
+        store.limiter(|s| &mut s.limits);
         store.set_fuel(budget)?;
         match self.run(&mut store, rgba, width, height) {
             Ok(()) => Ok(RunStats {
@@ -68,11 +111,17 @@ impl Plugin {
                     self.manifest.name
                 )
             }
-            Err(e) => Err(e),
+            Err(e) => match store.data().limits.refused {
+                Some(wanted) => bail!(
+                    "plugin '{}' hit its memory limit: tried to grow to {wanted} bytes, limit is {max_memory}",
+                    self.manifest.name
+                ),
+                None => Err(e),
+            },
         }
     }
 
-    fn run(&self, store: &mut Store<()>, rgba: &mut [u8], width: u32, height: u32) -> Result<()> {
+    fn run(&self, store: &mut Store<HostState>, rgba: &mut [u8], width: u32, height: u32) -> Result<()> {
         let instance = Instance::new(&mut *store, &self.module, &[])?;
 
         let version = instance
