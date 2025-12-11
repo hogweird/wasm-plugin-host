@@ -112,6 +112,15 @@ impl Plugin {
                 fuel_used: budget - store.get_fuel()?,
             }),
             Err(e) => {
+                // fuel first: a plugin can survive a refused grow and then
+                // spin, and blaming memory for that would be confusing
+                if e.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) {
+                    return Err(PluginError::OutOfFuel {
+                        plugin: self.name(),
+                        budget,
+                    }
+                    .into());
+                }
                 // a refused grow usually surfaces as an unreachable trap
                 // (rust's alloc error handler) or a null from alloc, both
                 // of which are less useful than saying it hit the limit
@@ -120,13 +129,6 @@ impl Plugin {
                         plugin: self.name(),
                         wanted: wanted as u64,
                         limit: max_memory,
-                    }
-                    .into());
-                }
-                if e.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) {
-                    return Err(PluginError::OutOfFuel {
-                        plugin: self.name(),
-                        budget,
                     }
                     .into());
                 }
@@ -184,7 +186,10 @@ impl Plugin {
             }
             .into());
         }
-        memory.write(&mut *store, ptr as usize, rgba)?;
+        // pointers are u32 on the guest side; `as usize` on the i32 would
+        // sign-extend anything above 2 GiB
+        let ptr_u = ptr as u32 as usize;
+        memory.write(&mut *store, ptr_u, rgba)?;
         let rc = process.call(&mut *store, (ptr, len, width as i32, height as i32))?;
         if rc != 0 {
             return Err(PluginError::Status {
@@ -193,7 +198,7 @@ impl Plugin {
             }
             .into());
         }
-        memory.read(&*store, ptr as usize, rgba)?;
+        memory.read(&*store, ptr_u, rgba)?;
         dealloc.call(&mut *store, (ptr, len))?;
         Ok(())
     }

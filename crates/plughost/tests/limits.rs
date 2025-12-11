@@ -68,3 +68,21 @@ fn initial_memory_over_the_limit() {
         "{err:#}"
     );
 }
+
+#[test]
+fn spinning_after_a_refused_grow_is_still_out_of_fuel() {
+    let body = r#"
+        (drop (memory.grow (i32.const 64)))
+        (loop $forever (br $forever))
+        (i32.const 0)"#;
+    let p = plugin(
+        "[capabilities]\nmemory = \"1MiB\"\nfuel = 50000",
+        &wat_plugin(body),
+    );
+    let mut px = checker(4, 4);
+    let err = p.process(&mut px, 4, 4).unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PluginError>(), Some(PluginError::OutOfFuel { .. })),
+        "{err:#}"
+    );
+}
