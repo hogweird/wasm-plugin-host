@@ -1,20 +1,15 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use wasmtime::{Config, Engine, Linker, Module, ResourceLimiter, Store, Trap};
 use wasmtime_wasi::{DirPerms, FilePerms, WasiCtxBuilder};
 use wasmtime_wasi::p1::WasiP1Ctx;
 
 use crate::error::PluginError;
 use crate::manifest::{FsMode, Manifest};
+use crate::policy::{self, Granted, Policy};
 
 pub const ABI_VERSION: i32 = 1;
-
-/// Fuel for one run when the manifest doesn't say. Roughly one unit per
-/// wasm instruction, so this is a couple of seconds of work at most.
-pub const DEFAULT_FUEL: u64 = 2_000_000_000;
-
-pub const DEFAULT_MEMORY: u64 = 64 << 20;
 
 /// The only import module a plugin may use. Everything in it is wired to a
 /// WASI context that starts out empty: no env, no preopens, no stdio.
@@ -120,31 +115,45 @@ impl Plugin {
         self.manifest.name.clone()
     }
 
+    /// What this plugin would get under `policy`, or the list of things it
+    /// asks for that the policy doesn't allow.
+    pub fn resolve(&self, policy: &Policy) -> Result<Granted> {
+        policy::resolve(&self.manifest, &self.base_dir, policy, |k| std::env::var(k).ok()).map_err(
+            |missing| {
+                PluginError::NotGranted {
+                    plugin: self.name(),
+                    missing,
+                }
+                .into()
+            },
+        )
+    }
+
     /// Run the filter over an RGBA8 buffer in place.
-    pub fn process(&self, rgba: &mut [u8], width: u32, height: u32) -> Result<RunStats> {
-        let budget = self.manifest.capabilities.fuel.unwrap_or(DEFAULT_FUEL);
-        let max_memory = self.manifest.capabilities.memory.map_or(DEFAULT_MEMORY, |m| m.0);
+    pub fn process(
+        &self,
+        granted: &Granted,
+        rgba: &mut [u8],
+        width: u32,
+        height: u32,
+    ) -> Result<RunStats> {
+        let budget = granted.fuel;
+        let max_memory = granted.max_memory;
+
         let mut wasi = WasiCtxBuilder::new();
         // p1 has no way to open sockets anyway, this is belt and braces
         wasi.allow_tcp(false).allow_udp(false);
-        // only the variables the manifest names, and only if they're set
-        for name in &self.manifest.capabilities.env {
-            if let Ok(value) = std::env::var(name) {
-                wasi.env(name, value);
-            }
+        for (k, v) in &granted.env {
+            wasi.env(k, v);
         }
-        for req in &self.manifest.capabilities.fs {
-            let Some(default) = &req.default else {
-                bail!("no host directory for {} (TODO: let the user pick one)", req.guest);
-            };
-            let host = self.base_dir.join(default);
-            let (dirs, files) = match req.mode {
+        for pre in &granted.preopens {
+            let (dirs, files) = match pre.mode {
                 FsMode::Ro => (DirPerms::READ, FilePerms::READ),
                 FsMode::Rw => (DirPerms::all(), FilePerms::all()),
             };
-            eprintln!("preopen {} -> {} {:?}", host.display(), req.guest, req.mode);
-            wasi.preopened_dir(&host, &req.guest, dirs, files)
-                .with_context(|| format!("opening {} for {}", host.display(), req.guest))?;
+            eprintln!("preopen {} -> {} {:?}", pre.host.display(), pre.guest, pre.mode);
+            wasi.preopened_dir(&pre.host, &pre.guest, dirs, files)
+                .with_context(|| format!("opening {} for {}", pre.host.display(), pre.guest))?;
         }
         let wasi = wasi.build_p1();
         let state = HostState {

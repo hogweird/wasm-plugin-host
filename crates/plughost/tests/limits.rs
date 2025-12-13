@@ -1,6 +1,6 @@
 mod common;
 
-use common::{checker, plugin, wat_plugin};
+use common::{run, checker, plugin, wat_plugin};
 use plughost::PluginError;
 
 #[test]
@@ -10,7 +10,7 @@ fn infinite_loop_runs_out_of_fuel() {
         &wat_plugin("(loop $forever (br $forever)) (i32.const 0)"),
     );
     let mut px = checker(4, 4);
-    let err = p.process(&mut px, 4, 4).unwrap_err();
+    let err = run(&p, &mut px, 4, 4).unwrap_err();
     match err.downcast_ref::<PluginError>() {
         Some(PluginError::OutOfFuel { budget: 100000, .. }) => {}
         _ => panic!("unexpected {err:#}"),
@@ -21,7 +21,7 @@ fn infinite_loop_runs_out_of_fuel() {
 fn fuel_used_is_reported() {
     let p = plugin("", &wat_plugin("(i32.const 0)"));
     let mut px = checker(4, 4);
-    let stats = p.process(&mut px, 4, 4).unwrap();
+    let stats = run(&p, &mut px, 4, 4).unwrap();
     assert!(stats.fuel_used > 0);
     assert!(stats.fuel_used < 1000, "{}", stats.fuel_used);
 }
@@ -34,7 +34,7 @@ fn growing_past_the_limit() {
         (i32.const 0)"#;
     let p = plugin("[capabilities]\nmemory = \"1MiB\"", &wat_plugin(body));
     let mut px = checker(4, 4);
-    let err = p.process(&mut px, 4, 4).unwrap_err();
+    let err = run(&p, &mut px, 4, 4).unwrap_err();
     match err.downcast_ref::<PluginError>() {
         Some(PluginError::MemoryLimit { wanted, limit, .. }) => {
             assert_eq!(*limit, 1 << 20);
@@ -51,7 +51,7 @@ fn growing_within_the_limit_is_fine() {
         (i32.const 0)"#;
     let p = plugin("[capabilities]\nmemory = \"1MiB\"", &wat_plugin(body));
     let mut px = checker(4, 4);
-    p.process(&mut px, 4, 4).unwrap();
+    run(&p, &mut px, 4, 4).unwrap();
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn initial_memory_over_the_limit() {
     );
     let p = plugin("[capabilities]\nmemory = \"1MiB\"", &wat);
     let mut px = checker(4, 4);
-    let err = p.process(&mut px, 4, 4).unwrap_err();
+    let err = run(&p, &mut px, 4, 4).unwrap_err();
     assert!(
         matches!(err.downcast_ref::<PluginError>(), Some(PluginError::MemoryLimit { .. })),
         "{err:#}"
@@ -80,7 +80,7 @@ fn spinning_after_a_refused_grow_is_still_out_of_fuel() {
         &wat_plugin(body),
     );
     let mut px = checker(4, 4);
-    let err = p.process(&mut px, 4, 4).unwrap_err();
+    let err = run(&p, &mut px, 4, 4).unwrap_err();
     assert!(
         matches!(err.downcast_ref::<PluginError>(), Some(PluginError::OutOfFuel { .. })),
         "{err:#}"

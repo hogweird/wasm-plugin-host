@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use plughost::synth::{self, Pattern};
-use plughost::{Plugin, image};
+use plughost::manifest::ByteSize;
+use plughost::{Plugin, Policy, image};
 
 #[derive(Parser)]
 #[command(name = "plughost", version, about = "run wasm image filter plugins")]
@@ -19,6 +20,8 @@ enum Cmd {
         manifest: PathBuf,
         input: PathBuf,
         output: PathBuf,
+        #[command(flatten)]
+        grants: GrantArgs,
     },
     /// Write a synthetic test image
     Gen {
@@ -29,6 +32,49 @@ enum Cmd {
         #[arg(long, default_value = "256x256", value_parser = parse_size)]
         size: (u32, u32),
     },
+}
+
+#[derive(clap::Args)]
+struct GrantArgs {
+    /// Grant a capability: env:NAME, env:*, clock, fs:/guest[:ro]
+    #[arg(long = "allow", value_name = "CAP")]
+    allow: Vec<String>,
+    /// Back a requested guest dir with a host dir (and grant it)
+    #[arg(long = "mount", value_name = "/GUEST=DIR")]
+    mount: Vec<String>,
+    /// Grant everything the manifest asks for (memory/fuel caps still apply)
+    #[arg(short = 'y', long = "yes")]
+    yes: bool,
+    /// Largest memory limit a manifest may ask for [default: 256MiB]
+    #[arg(long, value_parser = parse_bytes)]
+    max_memory: Option<u64>,
+    /// Largest fuel budget a manifest may ask for [default: 2e10]
+    #[arg(long)]
+    max_fuel: Option<u64>,
+}
+
+impl GrantArgs {
+    fn policy(&self) -> Result<Policy> {
+        let mut p = Policy {
+            grant_requested: self.yes,
+            max_memory: self.max_memory,
+            max_fuel: self.max_fuel,
+            ..Policy::default()
+        };
+        for a in &self.allow {
+            p.allow(a)?;
+        }
+        for m in &self.mount {
+            p.mount(m)?;
+        }
+        Ok(p)
+    }
+}
+
+fn parse_bytes(s: &str) -> Result<u64, String> {
+    ByteSize::parse(s)
+        .map(|b| b.0)
+        .ok_or_else(|| format!("bad size {s:?}, expected e.g. 64MiB"))
 }
 
 fn parse_size(s: &str) -> Result<(u32, u32), String> {
@@ -48,10 +94,12 @@ fn main() -> Result<()> {
             manifest,
             input,
             output,
+            grants,
         } => {
             let plugin = Plugin::load(&manifest)?;
+            let granted = plugin.resolve(&grants.policy()?)?;
             let mut img = image::load_png(&input)?;
-            let stats = plugin.process(&mut img.rgba, img.width, img.height)?;
+            let stats = plugin.process(&granted, &mut img.rgba, img.width, img.height)?;
             image::save_png(&output, &img)?;
             eprintln!(
                 "{} {}: {} -> {} (fuel used: {})",

@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
-use plughost::{Manifest, Plugin};
+use plughost::plugin::RunStats;
+use plughost::{Manifest, Plugin, Policy};
 
 /// A plugin in wat with the standard exports (bump allocator, no-op
 /// dealloc) and `process_body` as the body of
@@ -57,4 +58,14 @@ pub fn tempdir(name: &str) -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
+}
+
+/// run with everything the manifest asks for granted
+pub fn run(p: &Plugin, px: &mut [u8], w: u32, h: u32) -> anyhow::Result<RunStats> {
+    let policy = Policy {
+        grant_requested: true,
+        ..Policy::default()
+    };
+    let granted = p.resolve(&policy)?;
+    p.process(&granted, px, w, h)
 }

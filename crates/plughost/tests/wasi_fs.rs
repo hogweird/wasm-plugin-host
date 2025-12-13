@@ -1,6 +1,6 @@
 mod common;
 
-use common::{checker, manifest, tempdir, wat_plugin};
+use common::{run, checker, manifest, tempdir, wat_plugin};
 use plughost::Plugin;
 
 const IMPORTS: &str = r#"(module
@@ -21,7 +21,7 @@ fn prestat_probe() -> String {
 fn nothing_preopened_by_default() {
     let p = Plugin::from_parts(manifest(""), prestat_probe().as_bytes()).unwrap();
     let mut px = checker(2, 2);
-    p.process(&mut px, 2, 2).unwrap();
+    run(&p, &mut px, 2, 2).unwrap();
     assert_eq!(px[0], 8, "expected EBADF");
 }
 
@@ -33,6 +33,6 @@ fn requested_dir_is_preopened() {
     let mut p = Plugin::from_parts(m, prestat_probe().as_bytes()).unwrap();
     p.base_dir = dir;
     let mut px = checker(2, 2);
-    p.process(&mut px, 2, 2).unwrap();
+    run(&p, &mut px, 2, 2).unwrap();
     assert_eq!(px[0], 0);
 }

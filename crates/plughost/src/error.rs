@@ -1,9 +1,17 @@
 use std::fmt;
 
+use crate::policy::Request;
+
 /// Things a plugin can do wrong at runtime. Host-side failures (bad paths,
 /// unreadable pngs) stay as plain anyhow errors.
 #[derive(Debug, thiserror::Error)]
 pub enum PluginError {
+    #[error("{}", not_granted(plugin, missing))]
+    NotGranted {
+        plugin: String,
+        missing: Vec<Request>,
+    },
+
     #[error("plugin '{plugin}' ran out of fuel (budget {budget}); raise `fuel` in the manifest")]
     OutOfFuel { plugin: String, budget: u64 },
 
@@ -50,6 +58,16 @@ pub enum PluginError {
         #[source]
         source: anyhow::Error,
     },
+}
+
+fn not_granted(plugin: &str, missing: &[Request]) -> String {
+    let mut s = format!("plugin '{plugin}' asks for things that were not granted:\n");
+    let width = missing.iter().map(|r| r.to_string().len()).max().unwrap_or(0);
+    for r in missing {
+        s += &format!("    {:width$}   {}\n", r.to_string(), r.flag());
+    }
+    s += "pass the flags above, or -y to grant everything it asks for";
+    s
 }
 
 pub fn describe_status(code: i32) -> &'static str {

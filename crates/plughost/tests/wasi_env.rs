@@ -1,6 +1,6 @@
 mod common;
 
-use common::{checker, plugin, wat_plugin};
+use common::{run, checker, plugin, wat_plugin};
 
 /// writes the number of visible env vars into the first byte
 fn env_count_probe() -> String {
@@ -22,7 +22,7 @@ fn env_count_probe() -> String {
 fn no_env_unless_asked() {
     let p = plugin("", &env_count_probe());
     let mut px = checker(2, 2);
-    p.process(&mut px, 2, 2).unwrap();
+    run(&p, &mut px, 2, 2).unwrap();
     assert_eq!(px[0], 0);
 }
 
@@ -34,6 +34,6 @@ fn only_named_vars() {
         &env_count_probe(),
     );
     let mut px = checker(2, 2);
-    p.process(&mut px, 2, 2).unwrap();
+    run(&p, &mut px, 2, 2).unwrap();
     assert_eq!(px[0], 1);
 }

@@ -1,6 +1,6 @@
 mod common;
 
-use common::{checker, plugin, wat_plugin};
+use common::{run, checker, plugin, wat_plugin};
 use plughost::PluginError;
 
 const INVERT: &str = r#"
@@ -27,9 +27,9 @@ fn invert_roundtrip() {
     let p = plugin("", &wat_plugin(INVERT));
     let orig = checker(8, 8);
     let mut px = orig.clone();
-    p.process(&mut px, 8, 8).unwrap();
+    run(&p, &mut px, 8, 8).unwrap();
     assert_eq!(&px[..4], &[0, 128, 255, 255]);
-    p.process(&mut px, 8, 8).unwrap();
+    run(&p, &mut px, 8, 8).unwrap();
     assert_eq!(px, orig);
 }
 
@@ -37,7 +37,7 @@ fn invert_roundtrip() {
 fn status_code_is_reported() {
     let p = plugin("", &wat_plugin("(i32.const 17)"));
     let mut px = checker(2, 2);
-    match err_of(p.process(&mut px, 2, 2)) {
+    match err_of(run(&p, &mut px, 2, 2)) {
         PluginError::Status { code: 17, .. } => {}
         e => panic!("unexpected {e}"),
     }
@@ -51,7 +51,7 @@ fn wrong_abi_version() {
     );
     let p = plugin("", &wat);
     let mut px = checker(2, 2);
-    match err_of(p.process(&mut px, 2, 2)) {
+    match err_of(run(&p, &mut px, 2, 2)) {
         PluginError::AbiMismatch { found: 7, .. } => {}
         e => panic!("unexpected {e}"),
     }
@@ -63,7 +63,7 @@ fn missing_export() {
         (func (export "plugin_abi_version") (result i32) i32.const 1))"#;
     let p = plugin("", wat);
     let mut px = checker(2, 2);
-    match err_of(p.process(&mut px, 2, 2)) {
+    match err_of(run(&p, &mut px, 2, 2)) {
         PluginError::MissingExport { export: "alloc", .. } => {}
         e => panic!("unexpected {e}"),
     }
@@ -73,7 +73,7 @@ fn missing_export() {
 fn plain_trap() {
     let p = plugin("", &wat_plugin("unreachable"));
     let mut px = checker(2, 2);
-    assert!(matches!(err_of(p.process(&mut px, 2, 2)), PluginError::Trap { .. }));
+    assert!(matches!(err_of(run(&p, &mut px, 2, 2)), PluginError::Trap { .. }));
 }
 
 #[test]
@@ -112,6 +112,6 @@ fn wasi_imports_link() {
     );
     let p = plugin("", &wat);
     let mut px = checker(2, 2);
-    p.process(&mut px, 2, 2).unwrap();
+    run(&p, &mut px, 2, 2).unwrap();
     assert_eq!(px[0], 0);
 }
