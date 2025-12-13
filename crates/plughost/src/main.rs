@@ -22,6 +22,9 @@ enum Cmd {
         output: PathBuf,
         #[command(flatten)]
         grants: GrantArgs,
+        /// Print what the plugin was granted and how much fuel it used
+        #[arg(short, long)]
+        verbose: bool,
     },
     /// Write a synthetic test image
     Gen {
@@ -95,20 +98,26 @@ fn main() -> Result<()> {
             input,
             output,
             grants,
+            verbose,
         } => {
             let plugin = Plugin::load(&manifest)?;
             let granted = plugin.resolve(&grants.policy()?)?;
+            if verbose {
+                eprintln!("granted: {granted}");
+            }
             let mut img = image::load_png(&input)?;
             let stats = plugin.process(&granted, &mut img.rgba, img.width, img.height)?;
             image::save_png(&output, &img)?;
-            eprintln!(
-                "{} {}: {} -> {} (fuel used: {})",
-                plugin.manifest.name,
-                plugin.manifest.version,
-                input.display(),
-                output.display(),
-                stats.fuel_used
-            );
+            if verbose {
+                eprintln!(
+                    "{} {}: {} -> {} (fuel used: {})",
+                    plugin.manifest.name,
+                    plugin.manifest.version,
+                    input.display(),
+                    output.display(),
+                    stats.fuel_used
+                );
+            }
         }
         Cmd::Gen {
             pattern,

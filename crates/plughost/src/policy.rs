@@ -150,6 +150,25 @@ pub struct Granted {
     pub fuel: u64,
 }
 
+impl fmt::Display for Granted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut parts = Vec::new();
+        for (k, _) in &self.env {
+            parts.push(format!("env {k}"));
+        }
+        if self.clock {
+            parts.push("clock".into());
+        }
+        for p in &self.preopens {
+            let mode = if p.mode == FsMode::Rw { "rw" } else { "ro" };
+            parts.push(format!("fs {} ({mode}) <- {}", p.guest, p.host.display()));
+        }
+        parts.push(format!("memory {}", Bytes(self.max_memory)));
+        parts.push(format!("fuel {}", self.fuel));
+        write!(f, "{}", parts.join(", "))
+    }
+}
+
 /// Work out the grants. `lookup` reads host env vars (a parameter so tests
 /// don't have to touch the real environment).
 pub fn resolve(
