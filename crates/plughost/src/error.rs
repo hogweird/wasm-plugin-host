@@ -24,6 +24,13 @@ pub enum PluginError {
         export: &'static str,
     },
 
+    #[error("plugin '{plugin}' imports `{module}::{name}`; only wasi_snapshot_preview1 is provided")]
+    UnsupportedImport {
+        plugin: String,
+        module: String,
+        name: String,
+    },
+
     #[error("plugin '{plugin}' speaks ABI v{found}, this host speaks v{expected}")]
     AbiMismatch {
         plugin: String,

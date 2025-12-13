@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use wasmtime::{Config, Engine, Instance, Module, ResourceLimiter, Store, Trap};
+use wasmtime::{Config, Engine, Linker, Module, ResourceLimiter, Store, Trap};
+use wasmtime_wasi::WasiCtxBuilder;
+use wasmtime_wasi::p1::WasiP1Ctx;
 
 use crate::error::PluginError;
 use crate::manifest::Manifest;
@@ -14,9 +16,13 @@ pub const DEFAULT_FUEL: u64 = 2_000_000_000;
 
 pub const DEFAULT_MEMORY: u64 = 64 << 20;
 
-/// Store data. Only limits for now.
+/// The only import module a plugin may use. Everything in it is wired to a
+/// WASI context that starts out empty: no env, no preopens, no stdio.
+pub const WASI_MODULE: &str = "wasi_snapshot_preview1";
+
 struct HostState {
     limits: Limits,
+    wasi: WasiP1Ctx,
 }
 
 struct Limits {
@@ -57,6 +63,7 @@ pub struct Plugin {
     pub wasm_path: PathBuf,
     engine: Engine,
     module: Module,
+    linker: Linker<HostState>,
 }
 
 impl Plugin {
@@ -81,11 +88,27 @@ impl Plugin {
         config.consume_fuel(true);
         let engine = Engine::new(&config)?;
         let module = Module::new(&engine, wasm)?;
+
+        for import in module.imports() {
+            if import.module() != WASI_MODULE {
+                return Err(PluginError::UnsupportedImport {
+                    plugin: manifest.name.clone(),
+                    module: import.module().to_string(),
+                    name: import.name().to_string(),
+                }
+                .into());
+            }
+        }
+
+        let mut linker = Linker::new(&engine);
+        wasmtime_wasi::p1::add_to_linker_sync(&mut linker, |s: &mut HostState| &mut s.wasi)?;
+
         Ok(Plugin {
             manifest,
             wasm_path: PathBuf::new(),
             engine,
             module,
+            linker,
         })
     }
 
@@ -97,11 +120,17 @@ impl Plugin {
     pub fn process(&self, rgba: &mut [u8], width: u32, height: u32) -> Result<RunStats> {
         let budget = self.manifest.capabilities.fuel.unwrap_or(DEFAULT_FUEL);
         let max_memory = self.manifest.capabilities.memory.map_or(DEFAULT_MEMORY, |m| m.0);
+        let wasi = WasiCtxBuilder::new()
+            // p1 has no way to open sockets anyway, this is belt and braces
+            .allow_tcp(false)
+            .allow_udp(false)
+            .build_p1();
         let state = HostState {
             limits: Limits {
                 max_memory: max_memory as usize,
                 refused: None,
             },
+            wasi,
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);
@@ -145,11 +174,16 @@ impl Plugin {
     }
 
     fn run(&self, store: &mut Store<HostState>, rgba: &mut [u8], width: u32, height: u32) -> Result<()> {
-        let instance = Instance::new(&mut *store, &self.module, &[])?;
+        let instance = self.linker.instantiate(&mut *store, &self.module)?;
         let missing = |export| PluginError::MissingExport {
             plugin: self.name(),
             export,
         };
+
+        // wasi reactors (rust cdylib on wasm32-wasip1) need their ctors run
+        if let Ok(init) = instance.get_typed_func::<(), ()>(&mut *store, "_initialize") {
+            init.call(&mut *store, ())?;
+        }
 
         let version = instance
             .get_typed_func::<(), i32>(&mut *store, "plugin_abi_version")
