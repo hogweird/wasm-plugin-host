@@ -60,8 +60,19 @@ impl<'de> Deserialize<'de> for ByteSize {
 }
 
 impl Manifest {
-    pub fn parse(src: &str) -> Result<Manifest, toml::de::Error> {
-        toml::from_str(src)
+    pub fn parse(src: &str) -> anyhow::Result<Manifest> {
+        let m: Manifest = toml::from_str(src)?;
+        m.validate()?;
+        Ok(m)
+    }
+
+    fn validate(&self) -> anyhow::Result<()> {
+        for name in &self.capabilities.env {
+            if name.is_empty() || name.contains('=') || name.contains('\0') {
+                anyhow::bail!("invalid env var name {name:?}");
+            }
+        }
+        Ok(())
     }
 }
 
@@ -111,5 +122,11 @@ mod tests {
         assert_eq!(ByteSize::parse("1GiB"), Some(ByteSize(1 << 30)));
         assert_eq!(ByteSize::parse("lots"), None);
         assert_eq!(ByteSize::parse("12 parsecs"), None);
+    }
+
+    #[test]
+    fn bad_env_name() {
+        let src = "name = \"x\"\nversion = \"0\"\nentry = \"x.wasm\"\n[capabilities]\nenv = [\"A=B\"]";
+        assert!(Manifest::parse(src).is_err());
     }
 }

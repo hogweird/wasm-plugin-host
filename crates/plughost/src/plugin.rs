@@ -120,11 +120,16 @@ impl Plugin {
     pub fn process(&self, rgba: &mut [u8], width: u32, height: u32) -> Result<RunStats> {
         let budget = self.manifest.capabilities.fuel.unwrap_or(DEFAULT_FUEL);
         let max_memory = self.manifest.capabilities.memory.map_or(DEFAULT_MEMORY, |m| m.0);
-        let wasi = WasiCtxBuilder::new()
-            // p1 has no way to open sockets anyway, this is belt and braces
-            .allow_tcp(false)
-            .allow_udp(false)
-            .build_p1();
+        let mut wasi = WasiCtxBuilder::new();
+        // p1 has no way to open sockets anyway, this is belt and braces
+        wasi.allow_tcp(false).allow_udp(false);
+        // only the variables the manifest names, and only if they're set
+        for name in &self.manifest.capabilities.env {
+            if let Ok(value) = std::env::var(name) {
+                wasi.env(name, value);
+            }
+        }
+        let wasi = wasi.build_p1();
         let state = HostState {
             limits: Limits {
                 max_memory: max_memory as usize,
