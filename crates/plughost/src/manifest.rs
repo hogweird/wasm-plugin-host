@@ -1,3 +1,5 @@
+use std::path::{Component, Path};
+
 use serde::Deserialize;
 
 /// plugin.toml
@@ -20,6 +22,29 @@ pub struct Capabilities {
     /// linear memory cap: bytes, or a string like "16MiB"
     pub memory: Option<ByteSize>,
     pub fuel: Option<u64>,
+    #[serde(default)]
+    pub fs: Vec<FsRequest>,
+}
+
+/// A directory the plugin wants to see.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FsRequest {
+    /// where it shows up inside the plugin, e.g. "/palettes"
+    pub guest: String,
+    #[serde(default)]
+    pub mode: FsMode,
+    /// host directory relative to the manifest. Has to stay inside the
+    /// plugin's own bundle: a manifest doesn't get to pick ~/.ssh.
+    pub default: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FsMode {
+    #[default]
+    Ro,
+    Rw,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +97,23 @@ impl Manifest {
                 anyhow::bail!("invalid env var name {name:?}");
             }
         }
+        let mut seen = std::collections::HashSet::new();
+        for fs in &self.capabilities.fs {
+            if !fs.guest.starts_with('/') || fs.guest.contains("..") {
+                anyhow::bail!("fs guest path must be absolute and plain: {:?}", fs.guest);
+            }
+            if !seen.insert(fs.guest.as_str()) {
+                anyhow::bail!("fs guest path {:?} listed twice", fs.guest);
+            }
+            if let Some(d) = &fs.default {
+                let inside = Path::new(d)
+                    .components()
+                    .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+                if !inside {
+                    anyhow::bail!("fs default {d:?} must be a relative path inside the bundle");
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -122,6 +164,42 @@ mod tests {
         assert_eq!(ByteSize::parse("1GiB"), Some(ByteSize(1 << 30)));
         assert_eq!(ByteSize::parse("lots"), None);
         assert_eq!(ByteSize::parse("12 parsecs"), None);
+    }
+
+    fn caps(extra: &str) -> anyhow::Result<Manifest> {
+        Manifest::parse(&format!(
+            "name = \"x\"\nversion = \"0\"\nentry = \"x.wasm\"\n{extra}"
+        ))
+    }
+
+    #[test]
+    fn fs_requests() {
+        let m = caps(
+            "[[capabilities.fs]]\nguest = \"/in\"\ndefault = \"data\"\n\
+             [[capabilities.fs]]\nguest = \"/out\"\nmode = \"rw\"",
+        )
+        .unwrap();
+        let fs = &m.capabilities.fs;
+        assert_eq!(fs.len(), 2);
+        assert_eq!(fs[0].mode, FsMode::Ro);
+        assert_eq!(fs[0].default.as_deref(), Some("data"));
+        assert_eq!(fs[1].mode, FsMode::Rw);
+    }
+
+    #[test]
+    fn fs_default_cannot_escape() {
+        for bad in ["/etc", "../x", "a/../../b"] {
+            let r = caps(&format!(
+                "[[capabilities.fs]]\nguest = \"/in\"\ndefault = \"{bad}\""
+            ));
+            assert!(r.is_err(), "{bad} accepted");
+        }
+    }
+
+    #[test]
+    fn fs_guest_must_be_absolute() {
+        assert!(caps("[[capabilities.fs]]\nguest = \"in\"").is_err());
+        assert!(caps("[[capabilities.fs]]\nguest = \"/in\"\nmode = \"rwx\"").is_err());
     }
 
     #[test]

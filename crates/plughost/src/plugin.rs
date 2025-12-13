@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use wasmtime::{Config, Engine, Linker, Module, ResourceLimiter, Store, Trap};
-use wasmtime_wasi::WasiCtxBuilder;
+use wasmtime_wasi::{DirPerms, FilePerms, WasiCtxBuilder};
 use wasmtime_wasi::p1::WasiP1Ctx;
 
 use crate::error::PluginError;
-use crate::manifest::Manifest;
+use crate::manifest::{FsMode, Manifest};
 
 pub const ABI_VERSION: i32 = 1;
 
@@ -61,6 +61,8 @@ pub struct RunStats {
 pub struct Plugin {
     pub manifest: Manifest,
     pub wasm_path: PathBuf,
+    /// directory the manifest lives in; fs defaults are relative to it
+    pub base_dir: PathBuf,
     engine: Engine,
     module: Module,
     linker: Linker<HostState>,
@@ -79,6 +81,7 @@ impl Plugin {
         let mut plugin = Plugin::from_parts(manifest, &wasm)
             .with_context(|| format!("loading {}", wasm_path.display()))?;
         plugin.wasm_path = wasm_path;
+        plugin.base_dir = dir.to_path_buf();
         Ok(plugin)
     }
 
@@ -106,6 +109,7 @@ impl Plugin {
         Ok(Plugin {
             manifest,
             wasm_path: PathBuf::new(),
+            base_dir: PathBuf::from("."),
             engine,
             module,
             linker,
@@ -128,6 +132,19 @@ impl Plugin {
             if let Ok(value) = std::env::var(name) {
                 wasi.env(name, value);
             }
+        }
+        for req in &self.manifest.capabilities.fs {
+            let Some(default) = &req.default else {
+                bail!("no host directory for {} (TODO: let the user pick one)", req.guest);
+            };
+            let host = self.base_dir.join(default);
+            let (dirs, files) = match req.mode {
+                FsMode::Ro => (DirPerms::READ, FilePerms::READ),
+                FsMode::Rw => (DirPerms::all(), FilePerms::all()),
+            };
+            eprintln!("preopen {} -> {} {:?}", host.display(), req.guest, req.mode);
+            wasi.preopened_dir(&host, &req.guest, dirs, files)
+                .with_context(|| format!("opening {} for {}", host.display(), req.guest))?;
         }
         let wasi = wasi.build_p1();
         let state = HostState {
