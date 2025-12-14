@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use wasmtime::{Config, Engine, Linker, Module, ResourceLimiter, Store, Trap};
-use wasmtime_wasi::{DirPerms, FilePerms, WasiCtxBuilder};
+use std::time::Duration;
+
+use wasmtime_wasi::{DirPerms, FilePerms, HostMonotonicClock, HostWallClock, WasiCtxBuilder};
 use wasmtime_wasi::p1::WasiP1Ctx;
 
 use crate::error::PluginError;
@@ -14,6 +16,29 @@ pub const ABI_VERSION: i32 = 1;
 /// The only import module a plugin may use. Everything in it is wired to a
 /// WASI context that starts out empty: no env, no preopens, no stdio.
 pub const WASI_MODULE: &str = "wasi_snapshot_preview1";
+
+/// What a plugin without the clock capability sees: 1970-01-01T00:00:00
+/// forever, and a monotonic clock that never moves. Plugins still work,
+/// they just can't tell the time (or use it as a cheap entropy source).
+struct FrozenClock;
+
+impl HostWallClock for FrozenClock {
+    fn resolution(&self) -> Duration {
+        Duration::from_secs(1)
+    }
+    fn now(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
+impl HostMonotonicClock for FrozenClock {
+    fn resolution(&self) -> u64 {
+        1_000_000_000
+    }
+    fn now(&self) -> u64 {
+        0
+    }
+}
 
 struct HostState {
     limits: Limits,
@@ -145,6 +170,9 @@ impl Plugin {
         wasi.allow_tcp(false).allow_udp(false);
         for (k, v) in &granted.env {
             wasi.env(k, v);
+        }
+        if !granted.clock {
+            wasi.wall_clock(FrozenClock).monotonic_clock(FrozenClock);
         }
         for pre in &granted.preopens {
             let (dirs, files) = match pre.mode {
