@@ -115,3 +115,31 @@ fn wasi_imports_link() {
     run(&p, &mut px, 2, 2).unwrap();
     assert_eq!(px[0], 0);
 }
+
+#[test]
+fn stderr_is_captured() {
+    // fd_write(2, iovec{ptr=16, len=5}) where 16.. holds "oops\n", then fail
+    let wat = wat_plugin(
+        r#"
+        (i32.store (i32.const 0) (i32.const 16))
+        (i32.store (i32.const 4) (i32.const 5))
+        (drop (call $fd_write (i32.const 2) (i32.const 0) (i32.const 1) (i32.const 8)))
+        (i32.const 20)"#,
+    )
+    .replacen(
+        "(module",
+        r#"(module (import "wasi_snapshot_preview1" "fd_write"
+            (func $fd_write (param i32 i32 i32 i32) (result i32)))
+          (data (i32.const 16) "oops\n")"#,
+        1,
+    );
+    let p = plugin("", &wat);
+    let mut px = checker(2, 2);
+    match err_of(run(&p, &mut px, 2, 2)) {
+        e @ PluginError::Status { code: 20, .. } => {
+            let msg = e.to_string();
+            assert!(msg.ends_with("plugin stderr:\n  | oops"), "{msg}");
+        }
+        e => panic!("unexpected {e}"),
+    }
+}

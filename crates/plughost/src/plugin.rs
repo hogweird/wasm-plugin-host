@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use wasmtime_wasi::{DirPerms, FilePerms, HostMonotonicClock, HostWallClock, WasiCtxBuilder};
 use wasmtime_wasi::p1::WasiP1Ctx;
+use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 
 use crate::error::PluginError;
 use crate::manifest::{FsMode, Manifest};
@@ -73,9 +74,14 @@ impl ResourceLimiter for Limits {
     }
 }
 
+/// How much plugin stderr we keep. Writes past this fail on the guest side.
+const STDERR_CAPACITY: usize = 64 * 1024;
+
 #[derive(Debug)]
 pub struct RunStats {
     pub fuel_used: u64,
+    /// whatever the plugin wrote to stderr (lossy utf-8)
+    pub stderr: String,
 }
 
 pub struct Plugin {
@@ -174,6 +180,9 @@ impl Plugin {
         if !granted.clock {
             wasi.wall_clock(FrozenClock).monotonic_clock(FrozenClock);
         }
+        // stdout goes nowhere, stderr is kept so failures can say something
+        let stderr = MemoryOutputPipe::new(STDERR_CAPACITY);
+        wasi.stderr(stderr.clone());
         for pre in &granted.preopens {
             let (dirs, files) = match pre.mode {
                 FsMode::Ro => (DirPerms::READ, FilePerms::READ),
@@ -195,11 +204,14 @@ impl Plugin {
         store.limiter(|s| &mut s.limits);
         store.set_fuel(budget)?;
 
-        match self.run(&mut store, rgba, width, height) {
+        let result = self.run(&mut store, rgba, width, height);
+        let stderr = String::from_utf8_lossy(&stderr.contents()).into_owned();
+        match result {
             Ok(()) => Ok(RunStats {
                 fuel_used: budget - store.get_fuel()?,
+                stderr,
             }),
-            Err(e) => {
+            Err(mut e) => {
                 // fuel first: a plugin can survive a refused grow and then
                 // spin, and blaming memory for that would be confusing
                 if e.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) {
@@ -220,12 +232,17 @@ impl Plugin {
                     }
                     .into());
                 }
+                if let Some(PluginError::Status { stderr: s, .. }) = e.downcast_mut() {
+                    *s = stderr;
+                    return Err(e);
+                }
                 if e.is::<PluginError>() {
                     return Err(e);
                 }
                 Err(PluginError::Trap {
                     plugin: self.name(),
                     source: e,
+                    stderr,
                 }
                 .into())
             }
@@ -288,6 +305,7 @@ impl Plugin {
             return Err(PluginError::Status {
                 plugin: self.name(),
                 code: rc,
+                stderr: String::new(),
             }
             .into());
         }

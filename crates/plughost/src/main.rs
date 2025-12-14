@@ -109,6 +109,9 @@ fn main() -> Result<()> {
             let stats = plugin.process(&granted, &mut img.rgba, img.width, img.height)?;
             image::save_png(&output, &img)?;
             if verbose {
+                for line in stats.stderr.lines() {
+                    eprintln!("[{}] {line}", plugin.manifest.name);
+                }
                 eprintln!(
                     "{} {}: {} -> {} (fuel used: {})",
                     plugin.manifest.name,

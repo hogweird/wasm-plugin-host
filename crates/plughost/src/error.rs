@@ -49,15 +49,34 @@ pub enum PluginError {
     #[error("plugin '{plugin}' could not allocate {} for the image", Bytes(*size))]
     AllocFailed { plugin: String, size: u64 },
 
-    #[error("plugin '{plugin}' failed with status {code}: {}", describe_status(*code))]
-    Status { plugin: String, code: i32 },
+    #[error("plugin '{plugin}' failed with status {code}: {}{}", describe_status(*code), said(stderr))]
+    Status {
+        plugin: String,
+        code: i32,
+        stderr: String,
+    },
 
-    #[error("plugin '{plugin}' trapped")]
+    #[error("plugin '{plugin}' trapped{}", said(stderr))]
     Trap {
         plugin: String,
         #[source]
         source: anyhow::Error,
+        stderr: String,
     },
+}
+
+/// plugin stderr, indented under the error
+fn said(stderr: &str) -> String {
+    let stderr = stderr.trim_end();
+    if stderr.is_empty() {
+        return String::new();
+    }
+    let mut s = String::from("\nplugin stderr:");
+    for line in stderr.lines() {
+        s += "\n  | ";
+        s += line;
+    }
+    s
 }
 
 fn not_granted(plugin: &str, missing: &[Request]) -> String {
