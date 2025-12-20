@@ -41,6 +41,8 @@ impl HostMonotonicClock for FrozenClock {
     }
 }
 
+const ERRNO_NOSYS: i32 = 52;
+
 struct HostState {
     limits: Limits,
     wasi: WasiP1Ctx,
@@ -131,6 +133,17 @@ impl Plugin {
 
         let mut linker = Linker::new(&engine);
         wasmtime_wasi::p1::add_to_linker_sync(&mut linker, |s: &mut HostState| &mut s.wasi)?;
+        // Fuel only counts wasm instructions. poll_oneoff with a clock
+        // subscription sleeps on the host side, so a plugin could sit there
+        // for as long as it likes on a budget of a few hundred units. Image
+        // filters have no business sleeping; stub it out.
+        linker.allow_shadowing(true);
+        linker.func_wrap(
+            WASI_MODULE,
+            "poll_oneoff",
+            |_in: i32, _out: i32, _n: i32, _nevents: i32| -> i32 { ERRNO_NOSYS },
+        )?;
+        linker.allow_shadowing(false);
 
         Ok(Plugin {
             manifest,
