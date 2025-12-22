@@ -110,6 +110,7 @@ impl Plugin {
             .with_context(|| format!("loading {}", wasm_path.display()))?;
         plugin.wasm_path = wasm_path;
         plugin.base_dir = dir.to_path_buf();
+        plugin.check_bundle_paths()?;
         Ok(plugin)
     }
 
@@ -153,6 +154,31 @@ impl Plugin {
             module,
             linker,
         })
+    }
+
+    /// The manifest validator already refuses `..` and absolute defaults,
+    /// but `default = "data"` can still be a symlink to somewhere else.
+    fn check_bundle_paths(&self) -> Result<()> {
+        let base = self
+            .base_dir
+            .canonicalize()
+            .with_context(|| format!("resolving {}", self.base_dir.display()))?;
+        for req in &self.manifest.capabilities.fs {
+            let Some(default) = &req.default else { continue };
+            // missing dirs fail later, when they're opened
+            let Ok(real) = base.join(default).canonicalize() else {
+                continue;
+            };
+            if !real.starts_with(&base) {
+                return Err(PluginError::OutsideBundle {
+                    plugin: self.name(),
+                    guest: req.guest.clone(),
+                    path: real,
+                }
+                .into());
+            }
+        }
+        Ok(())
     }
 
     fn name(&self) -> String {

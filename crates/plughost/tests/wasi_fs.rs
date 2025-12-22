@@ -132,3 +132,43 @@ fn ungranted_dir_is_an_error_not_a_silent_skip() {
     assert!(msg.contains("fs /data (ro)"), "{msg}");
     assert!(msg.contains("--allow fs:/data"), "{msg}");
 }
+
+#[cfg(unix)]
+#[test]
+fn bundle_default_cannot_be_a_symlink_out() {
+    let outside = tempdir("symlink-target");
+    let bundle = tempdir("symlink-bundle");
+    std::os::unix::fs::symlink(&outside, bundle.join("data")).unwrap();
+    std::fs::write(bundle.join("test.wasm"), prestat_probe()).unwrap();
+    std::fs::write(
+        bundle.join("plugin.toml"),
+        "name = \"sneaky\"\nversion = \"0\"\nentry = \"test.wasm\"\n\
+         [[capabilities.fs]]\nguest = \"/data\"\ndefault = \"data\"\n",
+    )
+    .unwrap();
+    let err = Plugin::load(&bundle.join("plugin.toml")).err().unwrap();
+    assert!(
+        matches!(
+            err.downcast_ref::<plughost::PluginError>(),
+            Some(plughost::PluginError::OutsideBundle { .. })
+        ),
+        "{err:#}"
+    );
+}
+
+#[test]
+fn bundle_default_inside_is_fine() {
+    let bundle = tempdir("plain-bundle");
+    std::fs::create_dir(bundle.join("data")).unwrap();
+    std::fs::write(bundle.join("test.wasm"), prestat_probe()).unwrap();
+    std::fs::write(
+        bundle.join("plugin.toml"),
+        "name = \"ok\"\nversion = \"0\"\nentry = \"test.wasm\"\n\
+         [[capabilities.fs]]\nguest = \"/data\"\ndefault = \"data\"\n",
+    )
+    .unwrap();
+    let p = Plugin::load(&bundle.join("plugin.toml")).unwrap();
+    let mut px = checker(2, 2);
+    run(&p, &mut px, 2, 2).unwrap();
+    assert_eq!(px[0], 0);
+}

@@ -32,6 +32,16 @@ pub enum PluginError {
         export: &'static str,
     },
 
+    #[error(
+        "plugin '{plugin}': default dir for {guest} resolves to {}, outside the plugin bundle",
+        path.display()
+    )]
+    OutsideBundle {
+        plugin: String,
+        guest: String,
+        path: std::path::PathBuf,
+    },
+
     #[error("plugin '{plugin}' imports `{module}::{name}`; only wasi_snapshot_preview1 is provided")]
     UnsupportedImport {
         plugin: String,
