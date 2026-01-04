@@ -26,7 +26,7 @@ function pass(src: usize, dst: usize, w: i32, h: i32, r: i32, horizontal: bool):
       for (let i = 0; i < len; i++) {
         store<u8>(dst + base + <usize>i * step + c, <u8>((acc + n / 2) / n));
         acc -= load<u8>(src + base + <usize>clampi(i - r, 0, len - 1) * step + c);
-        acc += load<u8>(src + base + <usize>clampi(i + r + 1, 0, len) * step + c);
+        acc += load<u8>(src + base + <usize>clampi(i + r + 1, 0, len - 1) * step + c);
       }
     }
   }
