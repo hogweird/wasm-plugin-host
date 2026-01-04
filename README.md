@@ -1,6 +1,109 @@
 # wasm-plugin-host
 
 Image filter plugins as WebAssembly modules, each with a manifest saying what it
-is allowed to touch. The host gives a plugin exactly that and nothing else.
+is allowed to touch. The host (`plughost`, Rust + wasmtime) gives a plugin
+exactly what its manifest asks for *and* the user allows, and nothing else.
 
-Nothing works yet.
+```
+plughost run dist/boxblur/plugin.toml in.png out.png
+```
+
+## Building
+
+Needs Rust (1.89+) with the `wasm32-unknown-unknown` target, and Node 24 for the
+AssemblyScript plugins.
+
+```sh
+cargo build --release            # the host, target/release/plughost
+./scripts/build-plugins.sh       # rust plugins -> dist/<name>/
+npm ci && npm run build:as       # assemblyscript plugins -> dist/<name>-as/
+cargo test                       # host tests (+ rust/AS parity if dist/ exists)
+```
+
+Each bundle in `dist/` is a directory with a `plugin.toml` and the `.wasm` it
+points at.
+
+## Trying it
+
+There are no sample images in the repo; make some:
+
+```sh
+plughost gen gradient grad.png --size 320x200
+plughost gen checker check.png
+plughost run dist/sepia/plugin.toml grad.png sepia.png
+plughost run dist/boxblur-as/plugin.toml check.png blurred.png -v
+```
+
+Plugins so far: `grayscale`, `invert`, `sepia`, `boxblur`, each in Rust
+(`plugins/rust/`) and AssemblyScript (`plugins/as/`). The two versions produce
+identical bytes; there's a test for that.
+
+## Manifest
+
+```toml
+name = "example"
+version = "0.1.0"
+entry = "example.wasm"        # relative to this file
+
+[capabilities]
+env = ["EXAMPLE_SEED"]        # env vars it may read (if set on the host)
+clock = true                  # real wall/monotonic clocks
+memory = "32MiB"              # linear memory cap (default 64MiB)
+fuel = 500_000_000            # CPU budget per run (default 2e9)
+
+[[capabilities.fs]]
+guest = "/luts"               # where the plugin sees it
+mode = "ro"                   # ro | rw
+default = "luts"              # host dir, relative to the manifest, inside the bundle
+```
+
+## Permissions
+
+Nothing is granted by default. If a manifest asks for something you haven't
+allowed, `plughost run` refuses to start and prints the flags that would allow
+it:
+
+```
+plugin 'needy' asks for things that were not granted:
+    env GRAIN_SEED                         --allow env:GRAIN_SEED
+    clock                                  --allow clock
+    fs /luts (ro) from dist/needy/luts     --allow fs:/luts
+    fs /out (rw), no host dir given        --mount /out=<dir>
+    memory 512 MiB                         --max-memory 512MiB
+pass the flags above, or -y to grant everything it asks for
+```
+
+What a plugin gets when something is *not* granted:
+
+| capability | not granted |
+|---|---|
+| env | variable isn't there |
+| clock | wall clock reads 1970-01-01, monotonic clock never moves |
+| fs | directory isn't preopened, nothing to resolve paths against |
+| memory | `memory.grow` past the cap fails; reported as a memory limit error |
+| fuel | trap when it runs out; reported as out of fuel |
+
+Network: there is none. Plugins may only import `wasi_snapshot_preview1`, and
+preview1 has no way to open sockets.
+
+Some things are always on: stderr (captured, 64 KiB, shown when a plugin fails or
+with `-v`) and `random_get`. `poll_oneoff` is stubbed to ENOSYS, because sleeping
+happens on the host side where fuel doesn't tick.
+
+## ABI
+
+A plugin exports `memory`, `plugin_abi_version() -> i32` (1), `alloc(len) -> ptr`,
+`dealloc(ptr, len)` and `process(ptr, len, width, height) -> status`. The host
+copies RGBA8 pixels into the buffer from `alloc`, calls `process`, and copies
+them back. Status 0 is success, 1 is bad input, 16+ is plugin-specific.
+
+Rust plugins get all of that from `crates/plugin-abi`:
+
+```rust
+fn invert(img: &mut plugin_abi::Image) -> Result<(), i32> { ... }
+plugin_abi::export_filter!(invert);
+```
+
+## License
+
+MIT
