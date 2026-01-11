@@ -181,6 +181,27 @@ impl Plugin {
         Ok(())
     }
 
+    /// `module::name` for every import
+    pub fn imports(&self) -> Vec<String> {
+        self.module
+            .imports()
+            .map(|i| format!("{}::{}", i.module(), i.name()))
+            .collect()
+    }
+
+    pub fn exports(&self) -> Vec<String> {
+        self.module.exports().map(|e| e.name().to_string()).collect()
+    }
+
+    /// Exports the ABI needs that the module doesn't have.
+    pub fn missing_exports(&self) -> Vec<&'static str> {
+        let have = self.exports();
+        ["memory", "plugin_abi_version", "alloc", "dealloc", "process"]
+            .into_iter()
+            .filter(|e| !have.iter().any(|h| h == e))
+            .collect()
+    }
+
     fn name(&self) -> String {
         self.manifest.name.clone()
     }

@@ -26,6 +26,8 @@ enum Cmd {
         #[arg(short, long)]
         verbose: bool,
     },
+    /// Show what a plugin asks for and what its module looks like
+    Inspect { manifest: PathBuf },
     /// Write a synthetic test image
     Gen {
         #[arg(value_enum)]
@@ -90,6 +92,51 @@ fn parse_size(s: &str) -> Result<(u32, u32), String> {
     Ok((w, h))
 }
 
+fn inspect(path: &std::path::Path) -> Result<()> {
+    let plugin = Plugin::load(path)?;
+    let m = &plugin.manifest;
+    let size = std::fs::metadata(&plugin.wasm_path)?.len();
+    println!(
+        "{} {}  ({}, {})",
+        m.name,
+        m.version,
+        plugin.wasm_path.display(),
+        plughost::error::Bytes(size)
+    );
+
+    // asking an empty policy is the easiest way to list the requests
+    println!("requests:");
+    match plugin.resolve(&Policy::default()) {
+        Ok(g) => println!("  nothing beyond the defaults ({g})"),
+        Err(e) => match e.downcast_ref::<plughost::PluginError>() {
+            Some(plughost::PluginError::NotGranted { missing, .. }) => {
+                for r in missing {
+                    println!("  {:<40} {}", r.to_string(), r.flag());
+                }
+            }
+            _ => return Err(e),
+        },
+    }
+
+    let imports = plugin.imports();
+    if imports.is_empty() {
+        println!("imports: none");
+    } else {
+        println!("imports:");
+        for i in imports {
+            println!("  {i}");
+        }
+    }
+    let missing = plugin.missing_exports();
+    let abi = if missing.is_empty() {
+        "abi ok".to_string()
+    } else {
+        format!("missing {}", missing.join(", "))
+    };
+    println!("exports: {}  [{abi}]", plugin.exports().join(", "));
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
@@ -122,6 +169,7 @@ fn main() -> Result<()> {
                 );
             }
         }
+        Cmd::Inspect { manifest } => inspect(&manifest)?,
         Cmd::Gen {
             pattern,
             output,
