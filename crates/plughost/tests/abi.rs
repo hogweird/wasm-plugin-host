@@ -143,3 +143,45 @@ fn stderr_is_captured() {
         e => panic!("unexpected {e}"),
     }
 }
+
+const CONFIGURE: &str = r#"
+  (global $cfg_ptr (mut i32) (i32.const 0))
+  (global $cfg_len (mut i32) (i32.const 0))
+  (func (export "configure") (param i32 i32) (result i32)
+    (global.set $cfg_ptr (local.get 0))
+    (global.set $cfg_len (local.get 1))
+    (i32.const 0))"#;
+
+#[test]
+fn params_reach_configure() {
+    // process copies the first bytes of the configure text into the image
+    let wat = wat_plugin(
+        r#"
+        (memory.copy (local.get $ptr) (global.get $cfg_ptr) (i32.const 8))
+        (i32.const 0)"#,
+    )
+    .replacen("(module", &format!("(module {CONFIGURE}"), 1);
+    let m = common::manifest("[params]\nradius = 2");
+    let mut p = plughost::Plugin::from_parts(m, wat.as_bytes()).unwrap();
+    let mut px = checker(4, 4);
+    run(&p, &mut px, 4, 4).unwrap();
+    assert_eq!(&px[..8], b"radius=2");
+
+    p.set_param("radius", "9").unwrap();
+    run(&p, &mut px, 4, 4).unwrap();
+    assert_eq!(&px[..8], b"radius=9");
+
+    let err = p.set_param("raduis", "9").unwrap_err().to_string();
+    assert!(err.contains("has no param 'raduis' (it has: radius)"), "{err}");
+}
+
+#[test]
+fn params_without_configure_export() {
+    let m = common::manifest("[params]\nradius = 2");
+    let p = plughost::Plugin::from_parts(m, wat_plugin("(i32.const 0)").as_bytes()).unwrap();
+    let mut px = checker(2, 2);
+    match err_of(run(&p, &mut px, 2, 2)) {
+        PluginError::MissingExport { export: "configure", .. } => {}
+        e => panic!("unexpected {e}"),
+    }
+}

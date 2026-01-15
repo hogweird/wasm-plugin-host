@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -9,7 +10,7 @@ use wasmtime_wasi::p1::WasiP1Ctx;
 use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 
 use crate::error::PluginError;
-use crate::manifest::{FsMode, Manifest};
+use crate::manifest::{FsMode, Manifest, param_text};
 use crate::policy::{self, Granted, Policy};
 
 pub const ABI_VERSION: i32 = 1;
@@ -91,6 +92,8 @@ pub struct Plugin {
     pub wasm_path: PathBuf,
     /// directory the manifest lives in; fs defaults are relative to it
     pub base_dir: PathBuf,
+    /// manifest defaults, then whatever set_param changed
+    params: BTreeMap<String, String>,
     engine: Engine,
     module: Module,
     linker: Linker<HostState>,
@@ -146,8 +149,14 @@ impl Plugin {
         )?;
         linker.allow_shadowing(false);
 
+        let params = manifest
+            .params
+            .iter()
+            .filter_map(|(k, v)| Some((k.clone(), param_text(v)?)))
+            .collect();
         Ok(Plugin {
             manifest,
+            params,
             wasm_path: PathBuf::new(),
             base_dir: PathBuf::from("."),
             engine,
@@ -179,6 +188,28 @@ impl Plugin {
             }
         }
         Ok(())
+    }
+
+    /// Override a param. Only names the manifest declares are accepted, so
+    /// a typo doesn't silently fall back to the default.
+    pub fn set_param(&mut self, key: &str, value: &str) -> Result<()> {
+        if value.contains('\n') {
+            anyhow::bail!("param values can't contain newlines");
+        }
+        match self.params.get_mut(key) {
+            Some(v) => {
+                *v = value.to_string();
+                Ok(())
+            }
+            None => {
+                let known: Vec<_> = self.params.keys().map(String::as_str).collect();
+                anyhow::bail!(
+                    "plugin '{}' has no param '{key}' (it has: {})",
+                    self.manifest.name,
+                    if known.is_empty() { "none".to_string() } else { known.join(", ") }
+                )
+            }
+        }
     }
 
     /// `module::name` for every import
@@ -340,6 +371,32 @@ impl Plugin {
         let alloc = instance
             .get_typed_func::<i32, i32>(&mut *store, "alloc")
             .map_err(|_| missing("alloc"))?;
+
+        if !self.params.is_empty() {
+            let configure = instance
+                .get_typed_func::<(i32, i32), i32>(&mut *store, "configure")
+                .map_err(|_| missing("configure"))?;
+            let text: String = self.params.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
+            let len = text.len() as i32;
+            let ptr = alloc.call(&mut *store, len)?;
+            if ptr == 0 {
+                return Err(PluginError::AllocFailed {
+                    plugin: self.name(),
+                    size: len as u64,
+                }
+                .into());
+            }
+            memory.write(&mut *store, ptr as u32 as usize, text.as_bytes())?;
+            let rc = configure.call(&mut *store, (ptr, len))?;
+            if rc != 0 {
+                return Err(PluginError::Status {
+                    plugin: self.name(),
+                    code: rc,
+                    stderr: String::new(),
+                }
+                .into());
+            }
+        }
         let dealloc = instance
             .get_typed_func::<(i32, i32), ()>(&mut *store, "dealloc")
             .map_err(|_| missing("dealloc"))?;

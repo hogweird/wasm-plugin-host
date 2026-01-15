@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 use serde::Deserialize;
@@ -11,6 +12,9 @@ pub struct Manifest {
     pub entry: String,
     #[serde(default)]
     pub capabilities: Capabilities,
+    /// filter parameters and their defaults, overridable with --param
+    #[serde(default)]
+    pub params: BTreeMap<String, toml::Value>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -45,6 +49,17 @@ pub enum FsMode {
     #[default]
     Ro,
     Rw,
+}
+
+/// How a param value is passed to the plugin (everything travels as text).
+pub fn param_text(v: &toml::Value) -> Option<String> {
+    match v {
+        toml::Value::String(s) if !s.contains('\n') => Some(s.clone()),
+        toml::Value::Integer(i) => Some(i.to_string()),
+        toml::Value::Float(f) => Some(f.to_string()),
+        toml::Value::Boolean(b) => Some(b.to_string()),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +110,14 @@ impl Manifest {
         for name in &self.capabilities.env {
             if name.is_empty() || name.contains('=') || name.contains('\0') {
                 anyhow::bail!("invalid env var name {name:?}");
+            }
+        }
+        for (k, v) in &self.params {
+            if k.is_empty() || k.contains(['=', '\n']) {
+                anyhow::bail!("invalid param name {k:?}");
+            }
+            if param_text(v).is_none() {
+                anyhow::bail!("param {k:?} must be a string, number or bool");
             }
         }
         let mut seen = std::collections::HashSet::new();
@@ -200,6 +223,15 @@ mod tests {
     fn fs_guest_must_be_absolute() {
         assert!(caps("[[capabilities.fs]]\nguest = \"in\"").is_err());
         assert!(caps("[[capabilities.fs]]\nguest = \"/in\"\nmode = \"rwx\"").is_err());
+    }
+
+    #[test]
+    fn params() {
+        let m = caps("[params]\nradius = 3\nmode = \"fast\"\nstrength = 0.5").unwrap();
+        assert_eq!(m.params.len(), 3);
+        assert_eq!(param_text(&m.params["radius"]).unwrap(), "3");
+        assert_eq!(param_text(&m.params["strength"]).unwrap(), "0.5");
+        assert!(caps("[params]\nlist = [1, 2]").is_err());
     }
 
     #[test]

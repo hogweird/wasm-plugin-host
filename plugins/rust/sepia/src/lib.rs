@@ -24,11 +24,7 @@ mod tests {
     #[test]
     fn black_and_white() {
         let mut px = [0, 0, 0, 255, 255, 255, 255, 255];
-        let mut img = Image {
-            width: 2,
-            height: 1,
-            data: &mut px,
-        };
+        let mut img = Image::new(2, 1, &mut px);
         sepia(&mut img).unwrap();
         assert_eq!(&px[..4], &[0, 0, 0, 255]);
         // white saturates in r and g, b lands at 239

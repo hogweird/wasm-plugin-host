@@ -22,6 +22,9 @@ enum Cmd {
         output: PathBuf,
         #[command(flatten)]
         grants: GrantArgs,
+        /// Set a filter parameter (see `inspect` for the list)
+        #[arg(short, long = "param", value_name = "KEY=VALUE")]
+        param: Vec<String>,
         /// Print what the plugin was granted and how much fuel it used
         #[arg(short, long)]
         verbose: bool,
@@ -127,6 +130,12 @@ fn inspect(path: &std::path::Path) -> Result<()> {
             println!("  {i}");
         }
     }
+    if !m.params.is_empty() {
+        println!("params:");
+        for (k, v) in &m.params {
+            println!("  {k} = {v}");
+        }
+    }
     let missing = plugin.missing_exports();
     let abi = if missing.is_empty() {
         "abi ok".to_string()
@@ -145,9 +154,16 @@ fn main() -> Result<()> {
             input,
             output,
             grants,
+            param,
             verbose,
         } => {
-            let plugin = Plugin::load(&manifest)?;
+            let mut plugin = Plugin::load(&manifest)?;
+            for kv in &param {
+                let (k, v) = kv
+                    .split_once('=')
+                    .ok_or_else(|| anyhow::anyhow!("expected KEY=VALUE, got {kv:?}"))?;
+                plugin.set_param(k, v)?;
+            }
             let granted = plugin.resolve(&grants.policy()?)?;
             if verbose {
                 eprintln!("granted: {granted}");

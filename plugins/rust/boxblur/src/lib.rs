@@ -1,6 +1,6 @@
-use plugin_abi::Image;
+use plugin_abi::{Image, status};
 
-const RADIUS: usize = 2;
+const MAX_RADIUS: usize = 64;
 
 /// One pass of a running-sum box filter along rows (`horizontal`) or
 /// columns. Edges are clamped, so the window always has 2r+1 samples.
@@ -32,10 +32,14 @@ fn pass(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize, horizontal: bo
 }
 
 fn boxblur(img: &mut Image) -> Result<(), i32> {
+    let r: usize = img.params.get_or("radius", 2)?;
+    if r > MAX_RADIUS {
+        return Err(status::BAD_PARAM);
+    }
     let (w, h) = (img.width as usize, img.height as usize);
     let mut tmp = vec![0u8; img.data.len()];
-    pass(img.data, &mut tmp, w, h, RADIUS, true);
-    pass(&tmp, img.data, w, h, RADIUS, false);
+    pass(img.data, &mut tmp, w, h, r, true);
+    pass(&tmp, img.data, w, h, r, false);
     Ok(())
 }
 
@@ -46,11 +50,7 @@ mod tests {
     use super::*;
 
     fn run(w: u32, h: u32, px: &mut [u8]) {
-        let mut img = Image {
-            width: w,
-            height: h,
-            data: px,
-        };
+        let mut img = Image::new(w, h, px);
         boxblur(&mut img).unwrap();
     }
 
@@ -75,6 +75,29 @@ mod tests {
                 assert_eq!(px[(y * w + x) * 4], if inside { 10 } else { 0 }, "{x},{y}");
             }
         }
+    }
+
+    #[test]
+    fn radius_param() {
+        let (w, h) = (9, 1);
+        let mut px = vec![0u8; w * h * 4];
+        px[4 * 4] = 30;
+        let params = plugin_abi::Params::parse("radius=1");
+        let mut img = Image {
+            params: &params,
+            ..Image::new(w as u32, h as u32, &mut px)
+        };
+        boxblur(&mut img).unwrap();
+        // 1x3 window horizontally, then 3 samples of the same row vertically
+        let row: Vec<u8> = px.chunks(4).map(|p| p[0]).collect();
+        assert_eq!(row, [0, 0, 0, 10, 10, 10, 0, 0, 0]);
+
+        let params = plugin_abi::Params::parse("radius=1000");
+        let mut img = Image {
+            params: &params,
+            ..Image::new(w as u32, h as u32, &mut px)
+        };
+        assert_eq!(boxblur(&mut img), Err(status::BAD_PARAM));
     }
 
     #[test]

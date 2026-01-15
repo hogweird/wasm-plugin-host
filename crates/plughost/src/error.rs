@@ -102,6 +102,7 @@ fn not_granted(plugin: &str, missing: &[Request]) -> String {
 pub fn describe_status(code: i32) -> &'static str {
     match code {
         1 => "bad input (buffer length does not match width*height*4)",
+        2 => "bad parameter",
         16.. => "plugin specific error",
         _ => "unknown status",
     }

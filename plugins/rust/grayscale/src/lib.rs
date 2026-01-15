@@ -20,11 +20,7 @@ mod tests {
     #[test]
     fn white_stays_white() {
         let mut px = [255, 255, 255, 255, 255, 0, 0, 128];
-        let mut img = Image {
-            width: 2,
-            height: 1,
-            data: &mut px,
-        };
+        let mut img = Image::new(2, 1, &mut px);
         grayscale(&mut img).unwrap();
         assert_eq!(&px[..4], &[255, 255, 255, 255]);
         assert_eq!(&px[4..], &[76, 76, 76, 128]);

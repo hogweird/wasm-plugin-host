@@ -1,3 +1,6 @@
 name = "boxblur"
 version = "0.1.0"
 entry = "boxblur.wasm"
+
+[params]
+radius = 2
