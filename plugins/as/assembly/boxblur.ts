@@ -1,7 +1,7 @@
-import { BAD_INPUT, OK, badInput } from "./abi";
-export { alloc, dealloc, plugin_abi_version } from "./abi";
+import { BAD_INPUT, BAD_PARAM, OK, badInput, paramInt } from "./abi";
+export { alloc, configure, dealloc, plugin_abi_version } from "./abi";
 
-const RADIUS: i32 = 2;
+const MAX_RADIUS: i32 = 64;
 
 // @ts-ignore: decorator
 @inline function clampi(v: i32, lo: i32, hi: i32): i32 {
@@ -34,9 +34,11 @@ function pass(src: usize, dst: usize, w: i32, h: i32, r: i32, horizontal: bool):
 
 export function process(ptr: usize, len: usize, width: u32, height: u32): i32 {
   if (badInput(ptr, len, width, height)) return BAD_INPUT;
+  const r = paramInt("radius", 2);
+  if (r < 0 || r > MAX_RADIUS) return BAD_PARAM;
   const tmp = heap.alloc(len);
-  pass(ptr, tmp, <i32>width, <i32>height, RADIUS, true);
-  pass(tmp, ptr, <i32>width, <i32>height, RADIUS, false);
+  pass(ptr, tmp, <i32>width, <i32>height, r, true);
+  pass(tmp, ptr, <i32>width, <i32>height, r, false);
   heap.free(tmp);
   return OK;
 }

@@ -58,6 +58,30 @@ fn rust_and_assemblyscript_agree() {
 }
 
 #[test]
+fn boxblur_radius_agrees_too() {
+    let (Some(mut rs), Some(mut asc)) = (load("boxblur"), load("boxblur-as")) else {
+        return;
+    };
+    for r in ["0", "1", "5", "40"] {
+        rs.set_param("radius", r).unwrap();
+        asc.set_param("radius", r).unwrap();
+        assert_eq!(
+            apply(&rs, Pattern::Noise, 53, 29),
+            apply(&asc, Pattern::Noise, 53, 29),
+            "radius {r}"
+        );
+    }
+    for bad in ["65", "-1", "two"] {
+        rs.set_param("radius", bad).unwrap();
+        asc.set_param("radius", bad).unwrap();
+        let mut px = synth::render(Pattern::Noise, 4, 4).rgba;
+        let g = rs.resolve(&Policy::default()).unwrap();
+        assert!(rs.process(&g, &mut px, 4, 4).is_err(), "rust took radius {bad}");
+        assert!(asc.process(&g, &mut px, 4, 4).is_err(), "AS took radius {bad}");
+    }
+}
+
+#[test]
 fn grayscale_is_gray() {
     let Some(p) = load("grayscale") else { return };
     let out = apply(&p, Pattern::Noise, 31, 17);
