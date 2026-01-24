@@ -6,9 +6,12 @@
   "license": "MIT",
   "author": "hogweird",
   "scripts": {
-    "build:as": "node scripts/build-as.mjs"
+    "build:as": "node scripts/build-as.mjs",
+    "build:web": "tsc -p web"
   },
   "devDependencies": {
-    "assemblyscript": "0.28.9"
+    "@types/node": "24.10.9",
+    "assemblyscript": "0.28.9",
+    "typescript": "5.9.3"
   }
 }
