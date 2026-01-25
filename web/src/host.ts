@@ -1,14 +1,10 @@
 // Browser (or any JS runtime) host for plughost plugins.
 
 import { asFilter, type Params, PluginError, runFilter } from "./abi.js";
+import type { Manifest } from "./manifest.js";
 import { WASI_MODULE, Wasi } from "./wasi.js";
 
-export interface Manifest {
-  name: string;
-  version: string;
-  entry: string;
-  params?: Record<string, string | number | boolean>;
-}
+export { parseManifest, type Manifest } from "./manifest.js";
 
 export interface RgbaImage {
   width: number;
