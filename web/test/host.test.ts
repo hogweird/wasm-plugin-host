@@ -32,7 +32,7 @@ describe("dist bundles", () => {
   it("refuses unknown params", async () => {
     const p = await bundle("boxblur-as");
     if (!p) return;
-    await expect(p.process({ width: 1, height: 1, data: new Uint8Array(4) }, { radios: "1" })).rejects.toThrow(
+    await expect(p.process({ width: 1, height: 1, data: new Uint8Array(4) }, { params: { radios: "1" } })).rejects.toThrow(
       "has no param 'radios'",
     );
   });

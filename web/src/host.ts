@@ -2,9 +2,16 @@
 
 import { asFilter, type Params, PluginError, runFilter } from "./abi.js";
 import type { Manifest } from "./manifest.js";
+import { type Policy, resolve } from "./policy.js";
 import { WASI_MODULE, Wasi } from "./wasi.js";
 
 export { parseManifest, type Manifest } from "./manifest.js";
+export { NotGrantedError, type Policy } from "./policy.js";
+
+export interface ProcessOptions {
+  policy?: Policy;
+  params?: Params;
+}
 
 export interface RgbaImage {
   width: number;
@@ -28,10 +35,14 @@ export class Plugin {
     return new Plugin(manifest, module);
   }
 
-  /** Runs the filter on a fresh instance. Modifies `image.data` in place. */
-  async process(image: RgbaImage, params: Params = {}): Promise<void> {
-    // nothing granted yet: no env, frozen clock
-    const wasi = new Wasi();
+  /**
+   * Runs the filter on a fresh instance. Modifies `image.data` in place.
+   * Throws NotGrantedError before running anything if the manifest asks for
+   * more than `policy` allows.
+   */
+  async process(image: RgbaImage, { policy = {}, params = {} }: ProcessOptions = {}): Promise<void> {
+    const granted = resolve(this.manifest, policy);
+    const wasi = new Wasi({ env: granted.env, clock: granted.clock });
     const instance = await WebAssembly.instantiate(this.module, wasi.imports(this.module));
     const ex = asFilter(this.manifest.name, instance.exports);
     wasi.memory = ex.memory;
