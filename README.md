@@ -18,6 +18,7 @@ cargo build --release            # the host, target/release/plughost
 ./scripts/build-plugins.sh       # rust plugins -> dist/<name>/
 npm ci && npm run build:as       # assemblyscript plugins -> dist/<name>-as/
 cargo test                       # host tests (+ rust/AS parity if dist/ exists)
+npm test                         # browser host tests (vitest, runs in node)
 ```
 
 Each bundle in `dist/` is a directory with a `plugin.toml` and the `.wasm` it
@@ -89,6 +90,28 @@ preview1 has no way to open sockets.
 Some things are always on: stderr (captured, 64 KiB, shown when a plugin fails or
 with `-v`) and `random_get`. `poll_oneoff` is stubbed to ENOSYS, because sleeping
 happens on the host side where fuel doesn't tick.
+
+## Browser host
+
+`web/` is the same thing in TypeScript, for running plugins in a page (or node).
+Same ABI, same manifest, same "requested AND allowed" rule:
+
+```ts
+import { Plugin, parseManifest } from "./web/dist/host.js";
+
+const manifest = parseManifest(await (await fetch("dist/boxblur/plugin.toml")).text());
+const plugin = await Plugin.load(manifest, await (await fetch("dist/boxblur/boxblur.wasm")).arrayBuffer());
+await plugin.process(imageData, { params: { radius: "4" }, policy: { clock: false } });
+```
+
+Differences from the Rust host:
+
+- there is no filesystem, so a plugin that asks for `fs` can't be granted it;
+- env values come from the page (`policy.env`), not from a process environment;
+- no fuel. A plugin that loops forever will hang the thread it runs on.
+
+There's a demo page: `npm run build:web`, serve the repo root
+(`python3 -m http.server`) and open `/web/`.
 
 ## ABI
 
