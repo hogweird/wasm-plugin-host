@@ -73,3 +73,32 @@ describe("wasi shim", () => {
     await expect(Plugin.load(manifest(""), out.binary!)).rejects.toThrow("imports `env::steal`");
   });
 });
+
+describe("stderr", () => {
+  it("is captured and capped at 64k", async () => {
+    const out = await asc.compileString(
+      `
+@external("wasi_snapshot_preview1", "fd_write")
+declare function fd_write(fd: u32, iovs: usize, n: u32, written: usize): u16;
+export function plugin_abi_version(): i32 { return 1; }
+export function alloc(len: usize): usize { return heap.alloc(len); }
+export function dealloc(ptr: usize, len: usize): void {}
+export function process(ptr: usize, len: usize, w: u32, h: u32): i32 {
+  // one 100k write of 'x'
+  const n: u32 = 100_000;
+  const buf = heap.alloc(n);
+  memory.fill(buf, 0x78, n);
+  const iov = heap.alloc(16);
+  store<u32>(iov, <u32>buf);
+  store<u32>(iov, n, 4);
+  fd_write(2, iov, 1, iov + 8);
+  return 20;
+}`,
+      { runtime: "stub", use: ["abort="] },
+    );
+    const p = await Plugin.load(manifest(""), out.binary!);
+    const err = await p.process({ width: 1, height: 1, data: new Uint8Array(4) }).catch((e) => e);
+    expect(String(err)).toContain("status 20");
+    expect(err.stderr.length).toBe(64 * 1024);
+  });
+});

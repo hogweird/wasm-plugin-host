@@ -52,6 +52,12 @@ export class Plugin {
       if (!(k in merged)) throw new PluginError(this.manifest.name, `has no param '${k}'`);
       merged[k] = v;
     }
-    runFilter(this.manifest.name, ex, image.data, image.width, image.height, merged);
+    try {
+      runFilter(this.manifest.name, ex, image.data, image.width, image.height, merged);
+    } catch (e) {
+      const err = e instanceof PluginError ? e : new PluginError(this.manifest.name, `trapped: ${e}`);
+      err.stderr = wasi.stderr;
+      throw err;
+    }
   }
 }

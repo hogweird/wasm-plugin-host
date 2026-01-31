@@ -27,6 +27,9 @@ export interface FilterExports {
 }
 
 export class PluginError extends Error {
+  /** whatever the plugin wrote to stderr before failing */
+  stderr = "";
+
   constructor(
     readonly plugin: string,
     message: string,
