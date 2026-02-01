@@ -4,6 +4,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use plughost::synth::{self, Pattern};
 use plughost::manifest::ByteSize;
+use plughost::policy::PolicyFile;
 use plughost::{Plugin, Policy, image};
 
 #[derive(Parser)]
@@ -44,6 +45,9 @@ enum Cmd {
 
 #[derive(clap::Args)]
 struct GrantArgs {
+    /// Standing grants per plugin name (TOML); flags add to it
+    #[arg(long, value_name = "FILE")]
+    policy: Option<PathBuf>,
     /// Grant a capability: env:NAME, env:*, clock, fs:/guest[:ro]
     #[arg(long = "allow", value_name = "CAP")]
     allow: Vec<String>,
@@ -62,19 +66,24 @@ struct GrantArgs {
 }
 
 impl GrantArgs {
-    fn policy(&self) -> Result<Policy> {
-        let mut p = Policy {
+    fn policy(&self, plugin: &str) -> Result<Policy> {
+        let mut p = match &self.policy {
+            Some(path) => PolicyFile::load(path)?.policy_for(plugin)?,
+            None => Policy::default(),
+        };
+        let mut flags = Policy {
             grant_requested: self.yes,
             max_memory: self.max_memory,
             max_fuel: self.max_fuel,
             ..Policy::default()
         };
         for a in &self.allow {
-            p.allow(a)?;
+            flags.allow(a)?;
         }
         for m in &self.mount {
-            p.mount(m)?;
+            flags.mount(m)?;
         }
+        p.merge(flags);
         Ok(p)
     }
 }
@@ -164,7 +173,7 @@ fn main() -> Result<()> {
                     .ok_or_else(|| anyhow::anyhow!("expected KEY=VALUE, got {kv:?}"))?;
                 plugin.set_param(k, v)?;
             }
-            let granted = plugin.resolve(&grants.policy()?)?;
+            let granted = plugin.resolve(&grants.policy(&plugin.manifest.name)?)?;
             if verbose {
                 eprintln!("granted: {granted}");
             }

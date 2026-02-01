@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
 
 use crate::error::Bytes;
 use crate::manifest::{ByteSize, FsMode, Manifest};
@@ -79,6 +80,90 @@ impl Policy {
         }
         self.mounts.insert(guest.to_string(), PathBuf::from(host));
         Ok(())
+    }
+}
+
+impl Policy {
+    /// Everything `other` allows, on top of what this allows. Limits take
+    /// the later value.
+    pub fn merge(&mut self, other: Policy) {
+        self.env.extend(other.env);
+        self.any_env |= other.any_env;
+        self.clock |= other.clock;
+        self.fs.extend(other.fs);
+        self.mounts.extend(other.mounts);
+        self.max_memory = other.max_memory.or(self.max_memory);
+        self.max_fuel = other.max_fuel.or(self.max_fuel);
+        self.grant_requested |= other.grant_requested;
+    }
+}
+
+/// Standing grants, so you don't have to retype --allow every time:
+///
+/// ```toml
+/// [defaults]
+/// max_memory = "128MiB"
+///
+/// [plugins.grain]
+/// allow = ["env:GRAIN_SEED", "clock"]
+///
+/// [plugins.palette]
+/// allow = ["fs:/palettes"]
+/// mounts = { "/palettes" = "palettes" }   # relative to this file
+/// ```
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyFile {
+    #[serde(default)]
+    pub defaults: PolicyEntry,
+    #[serde(default)]
+    pub plugins: BTreeMap<String, PolicyEntry>,
+    #[serde(skip)]
+    dir: PathBuf,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyEntry {
+    #[serde(default)]
+    pub allow: Vec<String>,
+    #[serde(default)]
+    pub mounts: BTreeMap<String, PathBuf>,
+    pub max_memory: Option<ByteSize>,
+    pub max_fuel: Option<u64>,
+}
+
+impl PolicyFile {
+    pub fn load(path: &Path) -> Result<PolicyFile> {
+        let src = std::fs::read_to_string(path)
+            .with_context(|| format!("reading {}", path.display()))?;
+        let mut file: PolicyFile =
+            toml::from_str(&src).with_context(|| format!("parsing {}", path.display()))?;
+        file.dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+        Ok(file)
+    }
+
+    /// `[defaults]` plus `[plugins.<name>]`.
+    pub fn policy_for(&self, plugin: &str) -> Result<Policy> {
+        let mut policy = Policy::default();
+        for entry in std::iter::once(&self.defaults).chain(self.plugins.get(plugin)) {
+            for a in &entry.allow {
+                policy.allow(a)?;
+            }
+            for (guest, host) in &entry.mounts {
+                if !guest.starts_with('/') {
+                    bail!("mount guest path must be absolute: {guest:?}");
+                }
+                policy.mounts.insert(guest.clone(), self.dir.join(host));
+            }
+            if let Some(ByteSize(n)) = entry.max_memory {
+                policy.max_memory = Some(n);
+            }
+            if entry.max_fuel.is_some() {
+                policy.max_fuel = entry.max_fuel;
+            }
+        }
+        Ok(policy)
     }
 }
 
@@ -343,6 +428,43 @@ mod tests {
         };
         let denied = resolve(&m, Path::new("."), &p, env).unwrap_err();
         assert_eq!(denied, vec![Request::Memory(1 << 30)]);
+    }
+
+    #[test]
+    fn policy_file() {
+        let mut file: PolicyFile = toml::from_str(
+            r#"
+            [defaults]
+            max_memory = "128MiB"
+
+            [plugins.grain]
+            allow = ["env:GRAIN_SEED", "clock"]
+
+            [plugins.palette]
+            allow = ["fs:/palettes:ro"]
+            mounts = { "/palettes" = "pal" }
+            max_memory = "32MiB"
+            "#,
+        )
+        .unwrap();
+        file.dir = PathBuf::from("/etc/plughost");
+
+        let grain = file.policy_for("grain").unwrap();
+        assert!(grain.clock && grain.env.contains("GRAIN_SEED"));
+        assert_eq!(grain.max_memory, Some(128 << 20));
+
+        let palette = file.policy_for("palette").unwrap();
+        assert_eq!(palette.mounts["/palettes"], Path::new("/etc/plughost/pal"));
+        assert_eq!(palette.max_memory, Some(32 << 20));
+
+        let other = file.policy_for("someone-else").unwrap();
+        assert!(!other.clock && other.env.is_empty());
+    }
+
+    #[test]
+    fn policy_file_typos_are_errors() {
+        assert!(toml::from_str::<PolicyFile>("[plugins.x]
+alow = []").is_err());
     }
 
     #[test]
