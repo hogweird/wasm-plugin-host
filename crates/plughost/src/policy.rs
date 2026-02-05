@@ -36,6 +36,9 @@ pub struct Policy {
     pub max_fuel: Option<u64>,
     /// `-y`: allow whatever the manifest asks for (limits still apply)
     pub grant_requested: bool,
+    /// run anyway with whatever is granted; the rest is withheld (env var
+    /// missing, frozen clock, dir not there, limits clamped to the caps)
+    pub partial: bool,
 }
 
 impl Policy {
@@ -95,6 +98,7 @@ impl Policy {
         self.max_memory = other.max_memory.or(self.max_memory);
         self.max_fuel = other.max_fuel.or(self.max_fuel);
         self.grant_requested |= other.grant_requested;
+        self.partial |= other.partial;
     }
 }
 
@@ -233,6 +237,8 @@ pub struct Granted {
     pub preopens: Vec<Preopen>,
     pub max_memory: u64,
     pub fuel: u64,
+    /// requested but not granted; only non-empty with `partial`
+    pub withheld: Vec<Request>,
 }
 
 impl fmt::Display for Granted {
@@ -321,15 +327,16 @@ pub fn resolve(
         denied.push(Request::Fuel(want_fuel));
     }
 
-    if !denied.is_empty() {
+    if !denied.is_empty() && !policy.partial {
         return Err(denied);
     }
     Ok(Granted {
         env,
         clock,
         preopens,
-        max_memory: want_memory,
-        fuel: want_fuel,
+        max_memory: want_memory.min(memory_cap),
+        fuel: want_fuel.min(fuel_cap),
+        withheld: denied,
     })
 }
 
@@ -428,6 +435,21 @@ mod tests {
         };
         let denied = resolve(&m, Path::new("."), &p, env).unwrap_err();
         assert_eq!(denied, vec![Request::Memory(1 << 30)]);
+    }
+
+    #[test]
+    fn partial_withholds_instead_of_failing() {
+        let m = manifest("env = [\"A\", \"B\"]\nclock = true\nmemory = \"1GiB\"");
+        let mut p = policy(&["env:A"]);
+        p.partial = true;
+        let g = resolve(&m, Path::new("."), &p, env).unwrap();
+        assert_eq!(g.env, vec![("A".to_string(), "A-value".to_string())]);
+        assert!(!g.clock);
+        assert_eq!(g.max_memory, DEFAULT_MEMORY_CAP);
+        assert_eq!(
+            g.withheld,
+            vec![Request::Env("B".into()), Request::Clock, Request::Memory(1 << 30)]
+        );
     }
 
     #[test]

@@ -57,6 +57,9 @@ struct GrantArgs {
     /// Grant everything the manifest asks for (memory/fuel caps still apply)
     #[arg(short = 'y', long = "yes")]
     yes: bool,
+    /// Run with whatever is granted instead of refusing; the rest is withheld
+    #[arg(long)]
+    partial: bool,
     /// Largest memory limit a manifest may ask for [default: 256MiB]
     #[arg(long, value_parser = parse_bytes)]
     max_memory: Option<u64>,
@@ -73,6 +76,7 @@ impl GrantArgs {
         };
         let mut flags = Policy {
             grant_requested: self.yes,
+            partial: self.partial,
             max_memory: self.max_memory,
             max_fuel: self.max_fuel,
             ..Policy::default()
@@ -176,6 +180,9 @@ fn main() -> Result<()> {
             let granted = plugin.resolve(&grants.policy(&plugin.manifest.name)?)?;
             if verbose {
                 eprintln!("granted: {granted}");
+            }
+            for w in &granted.withheld {
+                eprintln!("warning: withholding {w}");
             }
             let mut img = image::load_png(&input)?;
             let stats = plugin.process(&granted, &mut img.rgba, img.width, img.height)?;
