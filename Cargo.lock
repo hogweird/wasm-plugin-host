@@ -672,6 +672,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "grain"
+version = "0.1.0"
+dependencies = [
+ "plugin-abi",
+]
+
+[[package]]
 name = "grayscale"
 version = "0.1.0"
 dependencies = [

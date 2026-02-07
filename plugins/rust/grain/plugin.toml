@@ -1,0 +1,13 @@
+name = "grain"
+version = "0.1.0"
+entry = "grain.wasm"
+
+[capabilities]
+# seed for reproducible grain; without it the clock is used, and without
+# that a fixed seed
+env = ["GRAIN_SEED"]
+clock = true
+
+[params]
+amount = 24
+mono = true
