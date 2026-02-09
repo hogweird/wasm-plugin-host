@@ -33,5 +33,12 @@ for dir in plugins/rust/*/; do
     mkdir -p "$out/$name"
     cp "target/$target/plugin/$name.wasm" "$out/$name/"
     cp "$dir/plugin.toml" "$out/$name/"
+    # anything else next to the manifest (palettes etc.) ships in the bundle
+    for extra in "$dir"*/; do
+        case $(basename "$extra") in
+            src) ;;
+            *) cp -r "$extra" "$out/$name/" ;;
+        esac
+    done
 done
 echo "bundles in $out/:" $(ls "$out")
