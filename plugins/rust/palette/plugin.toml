@@ -1,0 +1,15 @@
+name = "palette"
+version = "0.1.0"
+entry = "palette.wasm"
+
+[capabilities]
+memory = "16MiB"
+
+# palette files, one hex colour per line; a few ship with the plugin
+[[capabilities.fs]]
+guest = "/palettes"
+mode = "ro"
+default = "palettes"
+
+[params]
+palette = "gameboy"

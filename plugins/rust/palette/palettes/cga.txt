@@ -1,0 +1,5 @@
+# cga mode 4, palette 1, high intensity
+#000000
+#55ffff
+#ff55ff
+#ffffff
