@@ -99,3 +99,84 @@ fn invert_twice_is_identity() {
     p.process(&granted, &mut px, 50, 20).unwrap();
     assert_eq!(px, orig);
 }
+
+fn granted_with_env(p: &Plugin, policy: &Policy, env: &[(&str, &str)]) -> plughost::Granted {
+    plughost::policy::resolve(&p.manifest, &p.base_dir, policy, |k| {
+        env.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
+    })
+    .unwrap()
+}
+
+#[test]
+fn grain_seed_from_env_is_reproducible() {
+    let Some(p) = load("grain") else { return };
+    let policy = Policy {
+        grant_requested: true,
+        ..Policy::default()
+    };
+    let run = |seed: &str| {
+        let g = granted_with_env(&p, &policy, &[("GRAIN_SEED", seed)]);
+        let mut img = synth::render(Pattern::Gradient, 40, 30);
+        let stats = p.process(&g, &mut img.rgba, 40, 30).unwrap();
+        assert!(stats.stderr.contains("(GRAIN_SEED)"), "{}", stats.stderr);
+        img.rgba
+    };
+    assert_eq!(run("42"), run("42"));
+    assert_ne!(run("42"), run("43"));
+}
+
+#[test]
+fn grain_without_env_or_clock_falls_back_to_a_fixed_seed() {
+    let Some(p) = load("grain") else { return };
+    let policy = Policy {
+        partial: true,
+        ..Policy::default()
+    };
+    let g = granted_with_env(&p, &policy, &[("GRAIN_SEED", "42")]);
+    assert!(g.env.is_empty() && !g.clock);
+    let mut a = synth::render(Pattern::Gradient, 40, 30).rgba;
+    let mut b = a.clone();
+    let stats = p.process(&g, &mut a, 40, 30).unwrap();
+    p.process(&g, &mut b, 40, 30).unwrap();
+    assert!(stats.stderr.contains("(fixed)"), "{}", stats.stderr);
+    assert_eq!(a, b);
+}
+
+#[test]
+fn palette_only_uses_palette_colours() {
+    let Some(p) = load("palette") else { return };
+    let mut policy = Policy::default();
+    policy.allow("fs:/palettes").unwrap();
+    let g = p.resolve(&policy).unwrap();
+    let mut img = synth::render(Pattern::Noise, 50, 50);
+    p.process(&g, &mut img.rgba, 50, 50).unwrap();
+    let gameboy = [[0x0f, 0x38, 0x0f], [0x30, 0x62, 0x30], [0x8b, 0xac, 0x0f], [0x9b, 0xbc, 0x0f]];
+    assert!(img.rgba.chunks(4).all(|c| gameboy.contains(&[c[0], c[1], c[2]])));
+}
+
+#[test]
+fn palette_without_its_directory_says_why() {
+    let Some(p) = load("palette") else { return };
+    let policy = Policy {
+        partial: true,
+        ..Policy::default()
+    };
+    let g = p.resolve(&policy).unwrap();
+    let mut img = synth::render(Pattern::Noise, 4, 4);
+    let err = p.process(&g, &mut img.rgba, 4, 4).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("status 16"), "{msg}");
+    assert!(msg.contains("cannot read /palettes/gameboy.txt"), "{msg}");
+}
+
+#[test]
+fn palette_name_cannot_wander_off() {
+    let Some(mut p) = load("palette") else { return };
+    p.set_param("palette", "../../../etc/passwd").unwrap();
+    let mut policy = Policy::default();
+    policy.allow("fs:/palettes").unwrap();
+    let g = p.resolve(&policy).unwrap();
+    let mut img = synth::render(Pattern::Noise, 4, 4);
+    let msg = p.process(&g, &mut img.rgba, 4, 4).unwrap_err().to_string();
+    assert!(msg.contains("status 2"), "{msg}");
+}
