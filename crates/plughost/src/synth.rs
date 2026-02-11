@@ -86,7 +86,12 @@ mod tests {
 
     #[test]
     fn one_by_one() {
-        for p in [Pattern::Gradient, Pattern::Checker, Pattern::Bars, Pattern::Noise] {
+        for p in [
+            Pattern::Gradient,
+            Pattern::Checker,
+            Pattern::Bars,
+            Pattern::Noise,
+        ] {
             assert_eq!(render(p, 1, 1).rgba.len(), 4);
         }
     }

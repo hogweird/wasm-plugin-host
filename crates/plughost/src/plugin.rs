@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use wasmtime::{Config, Engine, Linker, Module, ResourceLimiter, Store, Trap};
 use std::time::Duration;
+use wasmtime::{Config, Engine, Linker, Module, ResourceLimiter, Store, Trap};
 
-use wasmtime_wasi::{DirPerms, FilePerms, HostMonotonicClock, HostWallClock, WasiCtxBuilder};
 use wasmtime_wasi::p1::WasiP1Ctx;
 use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
+use wasmtime_wasi::{DirPerms, FilePerms, HostMonotonicClock, HostWallClock, WasiCtxBuilder};
 
 use crate::error::PluginError;
 use crate::manifest::{FsMode, Manifest, param_text};
@@ -56,7 +56,12 @@ struct Limits {
 }
 
 impl ResourceLimiter for Limits {
-    fn memory_growing(&mut self, _current: usize, desired: usize, _max: Option<usize>) -> Result<bool> {
+    fn memory_growing(
+        &mut self,
+        _current: usize,
+        desired: usize,
+        _max: Option<usize>,
+    ) -> Result<bool> {
         if desired > self.max_memory {
             self.refused = Some(desired);
             return Ok(false);
@@ -64,7 +69,12 @@ impl ResourceLimiter for Limits {
         Ok(true)
     }
 
-    fn table_growing(&mut self, _current: usize, desired: usize, _max: Option<usize>) -> Result<bool> {
+    fn table_growing(
+        &mut self,
+        _current: usize,
+        desired: usize,
+        _max: Option<usize>,
+    ) -> Result<bool> {
         Ok(desired <= 100_000)
     }
 
@@ -173,7 +183,9 @@ impl Plugin {
             .canonicalize()
             .with_context(|| format!("resolving {}", self.base_dir.display()))?;
         for req in &self.manifest.capabilities.fs {
-            let Some(default) = &req.default else { continue };
+            let Some(default) = &req.default else {
+                continue;
+            };
             // missing dirs fail later, when they're opened
             let Ok(real) = base.join(default).canonicalize() else {
                 continue;
@@ -206,7 +218,11 @@ impl Plugin {
                 anyhow::bail!(
                     "plugin '{}' has no param '{key}' (it has: {})",
                     self.manifest.name,
-                    if known.is_empty() { "none".to_string() } else { known.join(", ") }
+                    if known.is_empty() {
+                        "none".to_string()
+                    } else {
+                        known.join(", ")
+                    }
                 )
             }
         }
@@ -221,16 +237,25 @@ impl Plugin {
     }
 
     pub fn exports(&self) -> Vec<String> {
-        self.module.exports().map(|e| e.name().to_string()).collect()
+        self.module
+            .exports()
+            .map(|e| e.name().to_string())
+            .collect()
     }
 
     /// Exports the ABI needs that the module doesn't have.
     pub fn missing_exports(&self) -> Vec<&'static str> {
         let have = self.exports();
-        ["memory", "plugin_abi_version", "alloc", "dealloc", "process"]
-            .into_iter()
-            .filter(|e| !have.iter().any(|h| h == e))
-            .collect()
+        [
+            "memory",
+            "plugin_abi_version",
+            "alloc",
+            "dealloc",
+            "process",
+        ]
+        .into_iter()
+        .filter(|e| !have.iter().any(|h| h == e))
+        .collect()
     }
 
     fn name(&self) -> String {
@@ -240,15 +265,16 @@ impl Plugin {
     /// What this plugin would get under `policy`, or the list of things it
     /// asks for that the policy doesn't allow.
     pub fn resolve(&self, policy: &Policy) -> Result<Granted> {
-        policy::resolve(&self.manifest, &self.base_dir, policy, |k| std::env::var(k).ok()).map_err(
-            |missing| {
-                PluginError::NotGranted {
-                    plugin: self.name(),
-                    missing,
-                }
-                .into()
-            },
-        )
+        policy::resolve(&self.manifest, &self.base_dir, policy, |k| {
+            std::env::var(k).ok()
+        })
+        .map_err(|missing| {
+            PluginError::NotGranted {
+                plugin: self.name(),
+                missing,
+            }
+            .into()
+        })
     }
 
     /// Run the filter over an RGBA8 buffer in place.
@@ -279,7 +305,12 @@ impl Plugin {
                 FsMode::Ro => (DirPerms::READ, FilePerms::READ),
                 FsMode::Rw => (DirPerms::all(), FilePerms::all()),
             };
-            eprintln!("preopen {} -> {} {:?}", pre.host.display(), pre.guest, pre.mode);
+            eprintln!(
+                "preopen {} -> {} {:?}",
+                pre.host.display(),
+                pre.guest,
+                pre.mode
+            );
             wasi.preopened_dir(&pre.host, &pre.guest, dirs, files)
                 .with_context(|| format!("opening {} for {}", pre.host.display(), pre.guest))?;
         }
@@ -340,7 +371,13 @@ impl Plugin {
         }
     }
 
-    fn run(&self, store: &mut Store<HostState>, rgba: &mut [u8], width: u32, height: u32) -> Result<()> {
+    fn run(
+        &self,
+        store: &mut Store<HostState>,
+        rgba: &mut [u8],
+        width: u32,
+        height: u32,
+    ) -> Result<()> {
         let instance = self.linker.instantiate(&mut *store, &self.module)?;
         let missing = |export| PluginError::MissingExport {
             plugin: self.name(),
@@ -376,7 +413,11 @@ impl Plugin {
             let configure = instance
                 .get_typed_func::<(i32, i32), i32>(&mut *store, "configure")
                 .map_err(|_| missing("configure"))?;
-            let text: String = self.params.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
+            let text: String = self
+                .params
+                .iter()
+                .map(|(k, v)| format!("{k}={v}\n"))
+                .collect();
             let len = text.len() as i32;
             let ptr = alloc.call(&mut *store, len)?;
             if ptr == 0 {

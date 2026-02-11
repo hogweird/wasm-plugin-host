@@ -1,6 +1,6 @@
 mod common;
 
-use common::{run, checker, manifest, tempdir, wat_plugin};
+use common::{checker, manifest, run, tempdir, wat_plugin};
 use plughost::Plugin;
 
 const IMPORTS: &str = r#"(module

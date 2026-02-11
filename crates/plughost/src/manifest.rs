@@ -236,7 +236,8 @@ mod tests {
 
     #[test]
     fn bad_env_name() {
-        let src = "name = \"x\"\nversion = \"0\"\nentry = \"x.wasm\"\n[capabilities]\nenv = [\"A=B\"]";
+        let src =
+            "name = \"x\"\nversion = \"0\"\nentry = \"x.wasm\"\n[capabilities]\nenv = [\"A=B\"]";
         assert!(Manifest::parse(src).is_err());
     }
 }

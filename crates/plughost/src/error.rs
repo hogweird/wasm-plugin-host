@@ -42,7 +42,9 @@ pub enum PluginError {
         path: std::path::PathBuf,
     },
 
-    #[error("plugin '{plugin}' imports `{module}::{name}`; only wasi_snapshot_preview1 is provided")]
+    #[error(
+        "plugin '{plugin}' imports `{module}::{name}`; only wasi_snapshot_preview1 is provided"
+    )]
     UnsupportedImport {
         plugin: String,
         module: String,
@@ -91,7 +93,11 @@ fn said(stderr: &str) -> String {
 
 fn not_granted(plugin: &str, missing: &[Request]) -> String {
     let mut s = format!("plugin '{plugin}' asks for things that were not granted:\n");
-    let width = missing.iter().map(|r| r.to_string().len()).max().unwrap_or(0);
+    let width = missing
+        .iter()
+        .map(|r| r.to_string().len())
+        .max()
+        .unwrap_or(0);
     for r in missing {
         s += &format!("    {:width$}   {}\n", r.to_string(), r.flag());
     }

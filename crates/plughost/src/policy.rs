@@ -139,8 +139,8 @@ pub struct PolicyEntry {
 
 impl PolicyFile {
     pub fn load(path: &Path) -> Result<PolicyFile> {
-        let src = std::fs::read_to_string(path)
-            .with_context(|| format!("reading {}", path.display()))?;
+        let src =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         let mut file: PolicyFile =
             toml::from_str(&src).with_context(|| format!("parsing {}", path.display()))?;
         file.dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -195,7 +195,9 @@ impl Request {
                 guest, host: None, ..
             } => format!("--mount {guest}=<dir>"),
             Request::Fs { guest, .. } => format!("--allow fs:{guest}"),
-            Request::Memory(n) => format!("--max-memory {}", Bytes(*n).to_string().replace(' ', "")),
+            Request::Memory(n) => {
+                format!("--max-memory {}", Bytes(*n).to_string().replace(' ', ""))
+            }
             Request::Fuel(n) => format!("--max-fuel {n}"),
         }
     }
@@ -392,7 +394,8 @@ mod tests {
             "[[capabilities.fs]]\nguest = \"/in\"\ndefault = \"data\"\n\
              [[capabilities.fs]]\nguest = \"/out\"\nmode = \"rw\"",
         );
-        let denied = resolve(&m, Path::new("/b"), &policy(&["fs:/in", "fs:/out"]), env).unwrap_err();
+        let denied =
+            resolve(&m, Path::new("/b"), &policy(&["fs:/in", "fs:/out"]), env).unwrap_err();
         assert_eq!(denied.len(), 1);
         assert_eq!(denied[0].flag(), "--mount /out=<dir>");
 
@@ -415,7 +418,10 @@ mod tests {
     fn limits_over_the_cap() {
         let m = manifest("memory = \"1GiB\"\nfuel = 99999999999");
         let denied = resolve(&m, Path::new("."), &Policy::default(), env).unwrap_err();
-        assert_eq!(denied, vec![Request::Memory(1 << 30), Request::Fuel(99999999999)]);
+        assert_eq!(
+            denied,
+            vec![Request::Memory(1 << 30), Request::Fuel(99999999999)]
+        );
         assert_eq!(denied[0].flag(), "--max-memory 1GiB");
 
         let p = Policy {
@@ -448,7 +454,11 @@ mod tests {
         assert_eq!(g.max_memory, DEFAULT_MEMORY_CAP);
         assert_eq!(
             g.withheld,
-            vec![Request::Env("B".into()), Request::Clock, Request::Memory(1 << 30)]
+            vec![
+                Request::Env("B".into()),
+                Request::Clock,
+                Request::Memory(1 << 30)
+            ]
         );
     }
 
@@ -485,8 +495,13 @@ mod tests {
 
     #[test]
     fn policy_file_typos_are_errors() {
-        assert!(toml::from_str::<PolicyFile>("[plugins.x]
-alow = []").is_err());
+        assert!(
+            toml::from_str::<PolicyFile>(
+                "[plugins.x]
+alow = []"
+            )
+            .is_err()
+        );
     }
 
     #[test]

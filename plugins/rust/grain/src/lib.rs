@@ -9,11 +9,16 @@ use plugin_abi::{Image, status};
 const FALLBACK_SEED: u32 = 0x9e37_79b9;
 
 fn seed() -> (u32, &'static str) {
-    if let Some(s) = std::env::var("GRAIN_SEED").ok().and_then(|s| s.parse().ok()) {
+    if let Some(s) = std::env::var("GRAIN_SEED")
+        .ok()
+        .and_then(|s| s.parse().ok())
+    {
         return (s, "GRAIN_SEED");
     }
     // without the clock capability this is the epoch, i.e. zero
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     match now.subsec_nanos() ^ now.as_secs() as u32 {
         0 => (FALLBACK_SEED, "fixed"),
         s => (s, "clock"),

@@ -37,7 +37,12 @@ fn rust_and_assemblyscript_agree() {
         let (Some(rs), Some(asc)) = (load(f), load(&format!("{f}-as"))) else {
             continue;
         };
-        for pattern in [Pattern::Gradient, Pattern::Noise, Pattern::Checker, Pattern::Bars] {
+        for pattern in [
+            Pattern::Gradient,
+            Pattern::Noise,
+            Pattern::Checker,
+            Pattern::Bars,
+        ] {
             for (w, h) in [(97, 61), (1, 1), (3, 40), (40, 3)] {
                 let a = apply(&rs, pattern, w, h);
                 let b = apply(&asc, pattern, w, h);
@@ -76,8 +81,14 @@ fn boxblur_radius_agrees_too() {
         asc.set_param("radius", bad).unwrap();
         let mut px = synth::render(Pattern::Noise, 4, 4).rgba;
         let g = rs.resolve(&Policy::default()).unwrap();
-        assert!(rs.process(&g, &mut px, 4, 4).is_err(), "rust took radius {bad}");
-        assert!(asc.process(&g, &mut px, 4, 4).is_err(), "AS took radius {bad}");
+        assert!(
+            rs.process(&g, &mut px, 4, 4).is_err(),
+            "rust took radius {bad}"
+        );
+        assert!(
+            asc.process(&g, &mut px, 4, 4).is_err(),
+            "AS took radius {bad}"
+        );
     }
 }
 
@@ -102,7 +113,9 @@ fn invert_twice_is_identity() {
 
 fn granted_with_env(p: &Plugin, policy: &Policy, env: &[(&str, &str)]) -> plughost::Granted {
     plughost::policy::resolve(&p.manifest, &p.base_dir, policy, |k| {
-        env.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
+        env.iter()
+            .find(|(n, _)| *n == k)
+            .map(|(_, v)| v.to_string())
     })
     .unwrap()
 }
@@ -150,8 +163,17 @@ fn palette_only_uses_palette_colours() {
     let g = p.resolve(&policy).unwrap();
     let mut img = synth::render(Pattern::Noise, 50, 50);
     p.process(&g, &mut img.rgba, 50, 50).unwrap();
-    let gameboy = [[0x0f, 0x38, 0x0f], [0x30, 0x62, 0x30], [0x8b, 0xac, 0x0f], [0x9b, 0xbc, 0x0f]];
-    assert!(img.rgba.chunks(4).all(|c| gameboy.contains(&[c[0], c[1], c[2]])));
+    let gameboy = [
+        [0x0f, 0x38, 0x0f],
+        [0x30, 0x62, 0x30],
+        [0x8b, 0xac, 0x0f],
+        [0x9b, 0xbc, 0x0f],
+    ];
+    assert!(
+        img.rgba
+            .chunks(4)
+            .all(|c| gameboy.contains(&[c[0], c[1], c[2]]))
+    );
 }
 
 #[test]

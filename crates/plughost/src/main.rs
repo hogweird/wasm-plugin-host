@@ -2,9 +2,9 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use plughost::synth::{self, Pattern};
 use plughost::manifest::ByteSize;
 use plughost::policy::PolicyFile;
+use plughost::synth::{self, Pattern};
 use plughost::{Plugin, Policy, image};
 
 #[derive(Parser)]

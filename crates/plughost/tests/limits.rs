@@ -1,6 +1,6 @@
 mod common;
 
-use common::{run, checker, plugin, wat_plugin};
+use common::{checker, plugin, run, wat_plugin};
 use plughost::PluginError;
 
 #[test]
@@ -64,7 +64,10 @@ fn initial_memory_over_the_limit() {
     let mut px = checker(4, 4);
     let err = run(&p, &mut px, 4, 4).unwrap_err();
     assert!(
-        matches!(err.downcast_ref::<PluginError>(), Some(PluginError::MemoryLimit { .. })),
+        matches!(
+            err.downcast_ref::<PluginError>(),
+            Some(PluginError::MemoryLimit { .. })
+        ),
         "{err:#}"
     );
 }
@@ -82,7 +85,10 @@ fn spinning_after_a_refused_grow_is_still_out_of_fuel() {
     let mut px = checker(4, 4);
     let err = run(&p, &mut px, 4, 4).unwrap_err();
     assert!(
-        matches!(err.downcast_ref::<PluginError>(), Some(PluginError::OutOfFuel { .. })),
+        matches!(
+            err.downcast_ref::<PluginError>(),
+            Some(PluginError::OutOfFuel { .. })
+        ),
         "{err:#}"
     );
 }

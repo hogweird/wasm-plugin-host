@@ -36,6 +36,10 @@ fn sleeping_does_not_dodge_the_fuel_budget() {
     let mut px = checker(2, 2);
     let t = Instant::now();
     let _ = run(&p, &mut px, 2, 2);
-    assert!(t.elapsed() < Duration::from_secs(1), "slept {:?}", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_secs(1),
+        "slept {:?}",
+        t.elapsed()
+    );
     assert_eq!(px[0], 52, "expected ENOSYS");
 }

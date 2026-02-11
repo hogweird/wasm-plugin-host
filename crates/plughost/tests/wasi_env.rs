@@ -1,6 +1,6 @@
 mod common;
 
-use common::{run, checker, plugin, wat_plugin};
+use common::{checker, plugin, run, wat_plugin};
 
 /// writes the number of visible env vars into the first byte
 fn env_count_probe() -> String {

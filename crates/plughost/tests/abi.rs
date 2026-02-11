@@ -1,6 +1,6 @@
 mod common;
 
-use common::{run, checker, plugin, wat_plugin};
+use common::{checker, plugin, run, wat_plugin};
 use plughost::PluginError;
 
 const INVERT: &str = r#"
@@ -19,7 +19,9 @@ const INVERT: &str = r#"
     (i32.const 0)"#;
 
 fn err_of(r: anyhow::Result<plughost::plugin::RunStats>) -> PluginError {
-    r.unwrap_err().downcast::<PluginError>().expect("a PluginError")
+    r.unwrap_err()
+        .downcast::<PluginError>()
+        .expect("a PluginError")
 }
 
 #[test]
@@ -64,7 +66,9 @@ fn missing_export() {
     let p = plugin("", wat);
     let mut px = checker(2, 2);
     match err_of(run(&p, &mut px, 2, 2)) {
-        PluginError::MissingExport { export: "alloc", .. } => {}
+        PluginError::MissingExport {
+            export: "alloc", ..
+        } => {}
         e => panic!("unexpected {e}"),
     }
 }
@@ -73,7 +77,10 @@ fn missing_export() {
 fn plain_trap() {
     let p = plugin("", &wat_plugin("unreachable"));
     let mut px = checker(2, 2);
-    assert!(matches!(err_of(run(&p, &mut px, 2, 2)), PluginError::Trap { .. }));
+    assert!(matches!(
+        err_of(run(&p, &mut px, 2, 2)),
+        PluginError::Trap { .. }
+    ));
 }
 
 #[test]
@@ -172,7 +179,10 @@ fn params_reach_configure() {
     assert_eq!(&px[..8], b"radius=9");
 
     let err = p.set_param("raduis", "9").unwrap_err().to_string();
-    assert!(err.contains("has no param 'raduis' (it has: radius)"), "{err}");
+    assert!(
+        err.contains("has no param 'raduis' (it has: radius)"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -181,7 +191,10 @@ fn params_without_configure_export() {
     let p = plughost::Plugin::from_parts(m, wat_plugin("(i32.const 0)").as_bytes()).unwrap();
     let mut px = checker(2, 2);
     match err_of(run(&p, &mut px, 2, 2)) {
-        PluginError::MissingExport { export: "configure", .. } => {}
+        PluginError::MissingExport {
+            export: "configure",
+            ..
+        } => {}
         e => panic!("unexpected {e}"),
     }
 }
