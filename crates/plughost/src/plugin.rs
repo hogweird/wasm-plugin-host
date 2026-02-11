@@ -208,24 +208,20 @@ impl Plugin {
         if value.contains('\n') {
             anyhow::bail!("param values can't contain newlines");
         }
-        match self.params.get_mut(key) {
-            Some(v) => {
-                *v = value.to_string();
-                Ok(())
-            }
-            None => {
-                let known: Vec<_> = self.params.keys().map(String::as_str).collect();
-                anyhow::bail!(
-                    "plugin '{}' has no param '{key}' (it has: {})",
-                    self.manifest.name,
-                    if known.is_empty() {
-                        "none".to_string()
-                    } else {
-                        known.join(", ")
-                    }
-                )
-            }
+        if let Some(v) = self.params.get_mut(key) {
+            *v = value.to_string();
+            return Ok(());
         }
+        let known: Vec<_> = self.params.keys().map(String::as_str).collect();
+        anyhow::bail!(
+            "plugin '{}' has no param '{key}' (it has: {})",
+            self.manifest.name,
+            if known.is_empty() {
+                "none".to_string()
+            } else {
+                known.join(", ")
+            }
+        )
     }
 
     /// `module::name` for every import
@@ -413,11 +409,13 @@ impl Plugin {
             let configure = instance
                 .get_typed_func::<(i32, i32), i32>(&mut *store, "configure")
                 .map_err(|_| missing("configure"))?;
-            let text: String = self
-                .params
-                .iter()
-                .map(|(k, v)| format!("{k}={v}\n"))
-                .collect();
+            let mut text = String::new();
+            for (k, v) in &self.params {
+                text.push_str(k);
+                text.push('=');
+                text.push_str(v);
+                text.push('\n');
+            }
             let len = text.len() as i32;
             let ptr = alloc.call(&mut *store, len)?;
             if ptr == 0 {

@@ -1,4 +1,4 @@
-use std::fmt;
+use std::fmt::{self, Write};
 
 use crate::policy::Request;
 
@@ -99,7 +99,7 @@ fn not_granted(plugin: &str, missing: &[Request]) -> String {
         .max()
         .unwrap_or(0);
     for r in missing {
-        s += &format!("    {:width$}   {}\n", r.to_string(), r.flag());
+        let _ = writeln!(s, "    {:width$}   {}", r.to_string(), r.flag());
     }
     s += "pass the flags above, or -y to grant everything it asks for";
     s
