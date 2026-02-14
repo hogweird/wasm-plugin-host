@@ -301,12 +301,6 @@ impl Plugin {
                 FsMode::Ro => (DirPerms::READ, FilePerms::READ),
                 FsMode::Rw => (DirPerms::all(), FilePerms::all()),
             };
-            eprintln!(
-                "preopen {} -> {} {:?}",
-                pre.host.display(),
-                pre.guest,
-                pre.mode
-            );
             wasi.preopened_dir(&pre.host, &pre.guest, dirs, files)
                 .with_context(|| format!("opening {} for {}", pre.host.display(), pre.guest))?;
         }
