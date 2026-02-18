@@ -65,6 +65,14 @@ describe("wasi shim", () => {
     expect(err.missing).toEqual(["env SEED", "clock", "fs /x (ro): no filesystem in this host"]);
   });
 
+  it("partial runs with what it has", async () => {
+    const p = await Plugin.load(manifest('env = ["SEED"]\nclock = true'), wasm);
+    const data = new Uint8Array(4);
+    const res = await p.process({ width: 1, height: 1, data }, { policy: { partial: true, clock: true } });
+    expect(res.withheld).toEqual(["env SEED"]);
+    expect(Array.from(data.subarray(0, 2))).toEqual([0, 1]);
+  });
+
   it("refuses non-wasi imports", async () => {
     const out = await asc.compileString(
       `@external("env", "steal") declare function steal(): void;\nexport function process(): void { steal(); }`,

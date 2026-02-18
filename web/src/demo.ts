@@ -1,10 +1,11 @@
 // Demo page: pick a bundle from dist/, run it on a synthetic image.
 // Serve the repo root (python3 -m http.server) and open /web/.
 
-import { NotGrantedError, Plugin, parseManifest } from "./host.js";
+import { PluginError } from "./abi.js";
+import { NotGrantedError, Plugin, type Policy, parseManifest } from "./host.js";
 import { type Pattern, render } from "./synth.js";
 
-const PLUGINS = ["grayscale", "invert", "sepia", "boxblur"].flatMap((n) => [n, `${n}-as`]);
+const PLUGINS = [...["grayscale", "invert", "sepia", "boxblur"].flatMap((n) => [n, `${n}-as`]), "grain", "palette"];
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const pluginSel = $<HTMLSelectElement>("plugin");
@@ -51,11 +52,21 @@ async function run() {
   for (const input of paramsBox.querySelectorAll("input")) params[input.name] = input.value;
   const t = performance.now();
   try {
-    await current.process(img, { params, policy: { clock: $<HTMLInputElement>("clock").checked } });
+    const seed = $<HTMLInputElement>("seed").value;
+    const policy: Policy = {
+      clock: $<HTMLInputElement>("clock").checked,
+      env: seed ? { GRAIN_SEED: seed } : {},
+      partial: $<HTMLInputElement>("partial").checked,
+    };
+    const res = await current.process(img, { params, policy });
     after.getContext("2d")!.putImageData(img, 0, 0);
-    status.textContent = `${current.manifest.name} ${current.manifest.version}: ${(performance.now() - t).toFixed(1)} ms`;
+    const lines = [`${current.manifest.name} ${current.manifest.version}: ${(performance.now() - t).toFixed(1)} ms`];
+    lines.push(...res.withheld.map((w) => `withheld: ${w}`));
+    if (res.stderr) lines.push(res.stderr.trimEnd());
+    status.textContent = lines.join("\n");
   } catch (e) {
-    status.textContent = e instanceof NotGrantedError ? `not granted:\n  ${e.missing.join("\n  ")}` : String(e);
+    if (e instanceof NotGrantedError) status.textContent = `not granted:\n  ${e.missing.join("\n  ")}`;
+    else status.textContent = `${e}${e instanceof PluginError && e.stderr ? `\n${e.stderr}` : ""}`;
   }
 }
 

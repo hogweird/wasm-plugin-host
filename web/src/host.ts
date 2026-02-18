@@ -8,6 +8,11 @@ import { WASI_MODULE, Wasi } from "./wasi.js";
 export { parseManifest, type Manifest } from "./manifest.js";
 export { NotGrantedError, type Policy } from "./policy.js";
 
+export interface RunResult {
+  stderr: string;
+  withheld: string[];
+}
+
 export interface ProcessOptions {
   policy?: Policy;
   params?: Params;
@@ -35,12 +40,15 @@ export class Plugin {
     return new Plugin(manifest, module);
   }
 
+  // TODO: no fuel here, so a plugin that spins hangs whatever thread it's
+  // on. Running it in a Worker and terminate()-ing on a deadline would do.
+
   /**
    * Runs the filter on a fresh instance. Modifies `image.data` in place.
    * Throws NotGrantedError before running anything if the manifest asks for
    * more than `policy` allows.
    */
-  async process(image: RgbaImage, { policy = {}, params = {} }: ProcessOptions = {}): Promise<void> {
+  async process(image: RgbaImage, { policy = {}, params = {} }: ProcessOptions = {}): Promise<RunResult> {
     const granted = resolve(this.manifest, policy);
     const wasi = new Wasi({ env: granted.env, clock: granted.clock });
     const instance = await WebAssembly.instantiate(this.module, wasi.imports(this.module));
@@ -66,5 +74,6 @@ export class Plugin {
       err.stderr = wasi.stderr;
       throw err;
     }
+    return { stderr: wasi.stderr, withheld: granted.withheld };
   }
 }

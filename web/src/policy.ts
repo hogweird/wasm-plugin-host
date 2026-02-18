@@ -13,12 +13,16 @@ export interface Policy {
   env?: Record<string, string>;
   clock?: boolean;
   maxMemory?: number;
+  /** run anyway with whatever is granted, like plughost --partial */
+  partial?: boolean;
 }
 
 export interface Granted {
   env: Record<string, string>;
   clock: boolean;
   maxMemory: number;
+  /** requested but not granted (only with `partial`) */
+  withheld: string[];
 }
 
 export class NotGrantedError extends Error {
@@ -42,13 +46,15 @@ export function resolve(manifest: Manifest, policy: Policy = {}): Granted {
     else env[name] = v;
   }
 
-  if (caps.clock && !policy.clock) missing.push("clock");
+  const clock = caps.clock && policy.clock === true;
+  if (caps.clock && !clock) missing.push("clock");
 
   for (const f of caps.fs) missing.push(`fs ${f.guest} (${f.mode}): no filesystem in this host`);
 
-  const maxMemory = caps.memory ?? DEFAULT_MEMORY;
-  if (maxMemory > (policy.maxMemory ?? DEFAULT_MEMORY_CAP)) missing.push(`memory ${maxMemory} bytes`);
+  const cap = policy.maxMemory ?? DEFAULT_MEMORY_CAP;
+  const wanted = caps.memory ?? DEFAULT_MEMORY;
+  if (wanted > cap) missing.push(`memory ${wanted} bytes`);
 
-  if (missing.length > 0) throw new NotGrantedError(manifest.name, missing);
-  return { env, clock: caps.clock, maxMemory };
+  if (missing.length > 0 && !policy.partial) throw new NotGrantedError(manifest.name, missing);
+  return { env, clock, maxMemory: Math.min(wanted, cap), withheld: missing };
 }
