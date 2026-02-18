@@ -44,3 +44,35 @@ describe("dist bundles", () => {
     await expect(p.process({ width: 1, height: 1, data: new Uint8Array(3) })).rejects.toThrow("status 1");
   });
 });
+
+describe("wasi plugins", () => {
+  it("grain: same seed, same grain", async () => {
+    const p = await bundle("grain");
+    if (!p) return;
+    const run = async (seed: string) => {
+      const data = gradient(30, 20);
+      await p.process({ width: 30, height: 20, data }, { policy: { env: { GRAIN_SEED: seed }, clock: true } });
+      return data;
+    };
+    expect(await run("42")).toEqual(await run("42"));
+    expect(await run("42")).not.toEqual(await run("7"));
+  });
+
+  it("grain: same pixels as the rust host for the same seed", async () => {
+    const p = await bundle("grain");
+    if (!p) return;
+    const data = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([128, 128, 128, 255], i);
+    await p.process({ width: 16, height: 16, data }, { policy: { env: { GRAIN_SEED: "42" }, clock: true } });
+    let h = 0x811c9dc5;
+    for (const b of data) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+    // same constant as GRAIN_42_FLAT_16 in crates/plughost/tests/bundles.rs
+    expect(h).toBe(0xabf975c8);
+  });
+
+  it("palette can't run here: there's no filesystem to grant", async () => {
+    const p = await bundle("palette");
+    if (!p) return;
+    await expect(p.process({ width: 1, height: 1, data: new Uint8Array(4) })).rejects.toThrow("no filesystem");
+  });
+});

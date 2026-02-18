@@ -202,3 +202,26 @@ fn palette_name_cannot_wander_off() {
     let msg = p.process(&g, &mut img.rgba, 4, 4).unwrap_err().to_string();
     assert!(msg.contains("status 2"), "{msg}");
 }
+
+fn fnv1a(bytes: &[u8]) -> u32 {
+    bytes.iter().fold(0x811c_9dc5, |h, &b| {
+        (h ^ b as u32).wrapping_mul(0x0100_0193)
+    })
+}
+
+/// The same number is checked in web/test/host.test.ts, so both hosts have
+/// to produce the same grain for the same seed.
+#[test]
+fn grain_matches_the_js_host() {
+    let Some(p) = load("grain") else { return };
+    let policy = Policy {
+        grant_requested: true,
+        ..Policy::default()
+    };
+    let g = granted_with_env(&p, &policy, &[("GRAIN_SEED", "42")]);
+    let mut px = [128u8, 128, 128, 255].repeat(16 * 16);
+    p.process(&g, &mut px, 16, 16).unwrap();
+    assert_eq!(fnv1a(&px), GRAIN_42_FLAT_16);
+}
+
+const GRAIN_42_FLAT_16: u32 = 0xabf9_75c8;
