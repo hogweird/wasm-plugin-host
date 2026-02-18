@@ -54,6 +54,13 @@ export class Plugin {
     }
     try {
       runFilter(this.manifest.name, ex, image.data, image.width, image.height, merged);
+      // The plugin exports its own memory, so there's no way to cap
+      // memory.grow from out here the way wasmtime's limiter does. Checking
+      // afterwards at least means a plugin can't get away with it.
+      const used = ex.memory.buffer.byteLength;
+      if (used > granted.maxMemory) {
+        throw new PluginError(this.manifest.name, `hit its memory limit: grew to ${used} bytes, limit is ${granted.maxMemory}`);
+      }
     } catch (e) {
       const err = e instanceof PluginError ? e : new PluginError(this.manifest.name, `trapped: ${e}`);
       err.stderr = wasi.stderr;

@@ -102,3 +102,26 @@ export function process(ptr: usize, len: usize, w: u32, h: u32): i32 {
     expect(err.stderr.length).toBe(64 * 1024);
   });
 });
+
+describe("memory", () => {
+  const GROW = `
+export function plugin_abi_version(): i32 { return 1; }
+export function alloc(len: usize): usize { return heap.alloc(len); }
+export function dealloc(ptr: usize, len: usize): void {}
+export function process(ptr: usize, len: usize, w: u32, h: u32): i32 {
+  memory.grow(100); // 6.25 MiB
+  return 0;
+}`;
+
+  it("growing past the manifest's limit is an error", async () => {
+    const out = await asc.compileString(GROW, { runtime: "stub", use: ["abort="] });
+    const p = await Plugin.load(manifest('memory = "4MiB"'), out.binary!);
+    await expect(p.process({ width: 1, height: 1, data: new Uint8Array(4) })).rejects.toThrow("hit its memory limit");
+  });
+
+  it("within the limit is fine", async () => {
+    const out = await asc.compileString(GROW, { runtime: "stub", use: ["abort="] });
+    const p = await Plugin.load(manifest('memory = "8MiB"'), out.binary!);
+    await p.process({ width: 1, height: 1, data: new Uint8Array(4) });
+  });
+});
