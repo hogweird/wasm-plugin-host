@@ -5,9 +5,12 @@ use serde::Deserialize;
 
 /// plugin.toml
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub name: String,
     pub version: String,
+    #[serde(default)]
+    pub description: Option<String>,
     /// path to the .wasm, relative to the manifest
     pub entry: String,
     #[serde(default)]
@@ -18,6 +21,7 @@ pub struct Manifest {
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Capabilities {
     #[serde(default)]
     pub env: Vec<String>,
@@ -28,6 +32,10 @@ pub struct Capabilities {
     pub fuel: Option<u64>,
     #[serde(default)]
     pub fs: Vec<FsRequest>,
+    /// Not supported. Only here so asking for it gets a clear "no" instead
+    /// of an "unknown field" error.
+    #[serde(default)]
+    pub net: Option<toml::Value>,
 }
 
 /// A directory the plugin wants to see.
@@ -107,6 +115,12 @@ impl Manifest {
     }
 
     fn validate(&self) -> anyhow::Result<()> {
+        if self.capabilities.net.is_some() {
+            anyhow::bail!(
+                "plugin '{}' asks for network access, which this host does not support (yet)",
+                self.name
+            );
+        }
         for name in &self.capabilities.env {
             if name.is_empty() || name.contains('=') || name.contains('\0') {
                 anyhow::bail!("invalid env var name {name:?}");
@@ -232,6 +246,20 @@ mod tests {
         assert_eq!(param_text(&m.params["radius"]).unwrap(), "3");
         assert_eq!(param_text(&m.params["strength"]).unwrap(), "0.5");
         assert!(caps("[params]\nlist = [1, 2]").is_err());
+    }
+
+    #[test]
+    fn unknown_keys_are_errors() {
+        // a typo'd capability used to be dropped on the floor
+        assert!(caps("[capabilities]\nclok = true").is_err());
+        assert!(caps("autor = \"me\"").is_err());
+        assert!(caps("description = \"fine\"").is_ok());
+    }
+
+    #[test]
+    fn net_is_refused_clearly() {
+        let err = caps("[capabilities]\nnet = [\"example.com:443\"]").unwrap_err();
+        assert!(err.to_string().contains("network access"), "{err}");
     }
 
     #[test]
