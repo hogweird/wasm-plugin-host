@@ -84,12 +84,33 @@ What a plugin gets when something is *not* granted:
 | memory | `memory.grow` past the cap fails; reported as a memory limit error |
 | fuel | trap when it runs out; reported as out of fuel |
 
-Network: there is none. Plugins may only import `wasi_snapshot_preview1`, and
-preview1 has no way to open sockets.
+Network: there is none, see below.
 
 Some things are always on: stderr (captured, 64 KiB, shown when a plugin fails or
 with `-v`) and `random_get`. `poll_oneoff` is stubbed to ENOSYS, because sleeping
 happens on the host side where fuel doesn't tick.
+
+### Network (future work)
+
+Denied, and not just by default: a manifest that mentions `net` is rejected.
+Plugins may only import `wasi_snapshot_preview1`, and preview1 can't open
+sockets at all (its `sock_*` calls only work on sockets handed in by the host,
+and none are).
+
+If it ever happens it would look something like:
+
+```toml
+[capabilities]
+net = ["tiles.example.org:443"]
+```
+
+on top of WASI preview2 sockets, with wasmtime's `socket_addr_check` letting
+through only the listed host:port pairs, name lookups resolved by the host, and
+`--allow net:tiles.example.org:443` to grant it. The hard part isn't the
+plumbing. An image filter with network access can send your pixels anywhere,
+and an allowlist doesn't help much once the allowed host is one the plugin
+author controls. For filters there's no good reason to have it, so for now
+there's no way to ask.
 
 ## Browser host
 
