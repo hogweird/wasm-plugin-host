@@ -192,12 +192,15 @@ fn main() -> Result<()> {
                     eprintln!("[{}] {line}", plugin.manifest.name);
                 }
                 eprintln!(
-                    "{} {}: {} -> {} (fuel used: {})",
+                    "{} {}: {} -> {}",
                     plugin.manifest.name,
                     plugin.manifest.version,
                     input.display(),
-                    output.display(),
-                    stats.fuel_used
+                    output.display()
+                );
+                eprintln!(
+                    "compiled in {:.1?}, ran in {:.1?}, fuel used {}",
+                    plugin.compile_time, stats.elapsed, stats.fuel_used
                 );
             }
         }

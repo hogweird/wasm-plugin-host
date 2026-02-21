@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use wasmtime::{Config, Engine, Linker, Module, ResourceLimiter, Store, Trap};
 
 use wasmtime_wasi::p1::WasiP1Ctx;
@@ -93,6 +93,8 @@ const STDERR_CAPACITY: usize = 64 * 1024;
 #[derive(Debug)]
 pub struct RunStats {
     pub fuel_used: u64,
+    /// instantiate + process, wall clock
+    pub elapsed: Duration,
     /// whatever the plugin wrote to stderr (lossy utf-8)
     pub stderr: String,
 }
@@ -104,6 +106,8 @@ pub struct Plugin {
     pub base_dir: PathBuf,
     /// manifest defaults, then whatever set_param changed
     params: BTreeMap<String, String>,
+    /// how long cranelift took, for -v
+    pub compile_time: Duration,
     engine: Engine,
     module: Module,
     linker: Linker<HostState>,
@@ -132,7 +136,9 @@ impl Plugin {
         let mut config = Config::new();
         config.consume_fuel(true);
         let engine = Engine::new(&config)?;
+        let started = Instant::now();
         let module = Module::new(&engine, wasm)?;
+        let compile_time = started.elapsed();
 
         for import in module.imports() {
             if import.module() != WASI_MODULE {
@@ -167,6 +173,7 @@ impl Plugin {
         Ok(Plugin {
             manifest,
             params,
+            compile_time,
             wasm_path: PathBuf::new(),
             base_dir: PathBuf::from("."),
             engine,
@@ -316,11 +323,14 @@ impl Plugin {
         store.limiter(|s| &mut s.limits);
         store.set_fuel(budget)?;
 
+        let started = Instant::now();
         let result = self.run(&mut store, rgba, width, height);
+        let elapsed = started.elapsed();
         let stderr = String::from_utf8_lossy(&stderr.contents()).into_owned();
         match result {
             Ok(()) => Ok(RunStats {
                 fuel_used: budget - store.get_fuel()?,
+                elapsed,
                 stderr,
             }),
             Err(mut e) => {
