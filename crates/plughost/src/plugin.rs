@@ -97,39 +97,6 @@ pub struct RunStats {
     pub stderr: String,
 }
 
-/// Compiling grain takes ~40ms in a debug build; keep the compiled code
-/// around in ~/.cache/plughost keyed by a hash of the module.
-/// PLUGHOST_NO_CACHE=1 turns it off.
-fn cached_module(engine: &Engine, wasm: &[u8]) -> Result<Module> {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-
-    let dir = match std::env::var_os("XDG_CACHE_HOME") {
-        Some(d) => PathBuf::from(d),
-        None => match std::env::var_os("HOME") {
-            Some(h) => PathBuf::from(h).join(".cache"),
-            None => return Module::new(engine, wasm),
-        },
-    }
-    .join("plughost");
-    if std::env::var_os("PLUGHOST_NO_CACHE").is_some() {
-        return Module::new(engine, wasm);
-    }
-    let mut h = DefaultHasher::new();
-    wasm.hash(&mut h);
-    let path = dir.join(format!("{:016x}.cwasm", h.finish()));
-    if path.exists() {
-        // SAFETY: we wrote this file ourselves from Module::serialize
-        if let Ok(m) = unsafe { Module::deserialize_file(engine, &path) } {
-            return Ok(m);
-        }
-    }
-    let module = Module::new(engine, wasm)?;
-    if std::fs::create_dir_all(&dir).is_ok() {
-        let _ = std::fs::write(&path, module.serialize()?);
-    }
-    Ok(module)
-}
-
 pub struct Plugin {
     pub manifest: Manifest,
     pub wasm_path: PathBuf,
@@ -165,7 +132,7 @@ impl Plugin {
         let mut config = Config::new();
         config.consume_fuel(true);
         let engine = Engine::new(&config)?;
-        let module = cached_module(&engine, wasm)?;
+        let module = Module::new(&engine, wasm)?;
 
         for import in module.imports() {
             if import.module() != WASI_MODULE {
