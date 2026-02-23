@@ -119,7 +119,11 @@ impl Plugin {
             .with_context(|| format!("reading {}", manifest_path.display()))?;
         let manifest = Manifest::parse(&src)
             .with_context(|| format!("parsing {}", manifest_path.display()))?;
-        let dir = manifest_path.parent().unwrap_or(Path::new("."));
+        // "plugin.toml".parent() is Some(""), which canonicalize chokes on
+        let dir = match manifest_path.parent() {
+            Some(d) if !d.as_os_str().is_empty() => d,
+            _ => Path::new("."),
+        };
         let wasm_path = dir.join(&manifest.entry);
         let wasm = std::fs::read(&wasm_path)
             .with_context(|| format!("reading {}", wasm_path.display()))?;
