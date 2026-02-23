@@ -90,6 +90,9 @@ Some things are always on: stderr (captured, 64 KiB, shown when a plugin fails o
 with `-v`) and `random_get`. `poll_oneoff` is stubbed to ENOSYS, because sleeping
 happens on the host side where fuel doesn't tick.
 
+Exit codes: 0 fine, 1 host-side error (paths, pngs, manifest), 2 usage,
+3 not granted, 4 the plugin failed (status, trap, fuel, memory).
+
 ### Network (future work)
 
 Denied, and not just by default: a manifest that mentions `net` is rejected.

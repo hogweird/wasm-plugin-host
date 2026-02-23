@@ -159,8 +159,34 @@ fn inspect(path: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-fn main() -> Result<()> {
+/// Exit codes, so scripts can tell "you didn't allow it" from "it broke".
+mod exit {
+    /// host-side trouble: bad paths, unreadable png, broken manifest
+    pub const ERROR: u8 = 1;
+    // 2 is clap's, for usage errors
+    /// the manifest asks for something that wasn't granted
+    pub const NOT_GRANTED: u8 = 3;
+    /// the plugin ran and failed: status code, trap, fuel, memory
+    pub const PLUGIN: u8 = 4;
+}
+
+fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
+    match run(cli) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            let code = match e.downcast_ref::<plughost::PluginError>() {
+                Some(plughost::PluginError::NotGranted { .. }) => exit::NOT_GRANTED,
+                Some(_) => exit::PLUGIN,
+                None => exit::ERROR,
+            };
+            std::process::ExitCode::from(code)
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<()> {
     match cli.cmd {
         Cmd::Run {
             manifest,
