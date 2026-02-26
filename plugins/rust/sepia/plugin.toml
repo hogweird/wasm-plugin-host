@@ -1,3 +1,4 @@
 name = "sepia"
 version = "0.1.0"
+description = "the classic sepia matrix in fixed point"
 entry = "sepia.wasm"

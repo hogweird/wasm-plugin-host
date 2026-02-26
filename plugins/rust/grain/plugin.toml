@@ -1,5 +1,6 @@
 name = "grain"
 version = "0.1.0"
+description = "film grain; seeded from GRAIN_SEED, the clock, or a constant"
 entry = "grain.wasm"
 
 [capabilities]

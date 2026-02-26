@@ -1,5 +1,6 @@
 name = "boxblur-as"
 version = "0.1.0"
+description = "separable box blur, edges clamped (AssemblyScript)"
 entry = "boxblur-as.wasm"
 
 [params]

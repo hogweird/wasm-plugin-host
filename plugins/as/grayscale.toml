@@ -1,3 +1,4 @@
 name = "grayscale-as"
 version = "0.1.0"
+description = "rec.601 luma, integer maths (AssemblyScript)"
 entry = "grayscale-as.wasm"

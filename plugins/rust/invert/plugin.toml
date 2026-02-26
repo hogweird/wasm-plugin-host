@@ -1,3 +1,4 @@
 name = "invert"
 version = "0.1.0"
+description = "255 - x on rgb, alpha untouched"
 entry = "invert.wasm"

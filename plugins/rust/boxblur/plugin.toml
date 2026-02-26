@@ -1,5 +1,6 @@
 name = "boxblur"
 version = "0.1.0"
+description = "separable box blur, edges clamped"
 entry = "boxblur.wasm"
 
 [params]

@@ -1,5 +1,6 @@
 name = "palette"
 version = "0.1.0"
+description = "snap to the nearest colour of a palette file"
 entry = "palette.wasm"
 
 [capabilities]

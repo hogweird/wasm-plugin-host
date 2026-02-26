@@ -1,3 +1,4 @@
 name = "invert-as"
 version = "0.1.0"
+description = "255 - x on rgb, alpha untouched (AssemblyScript)"
 entry = "invert-as.wasm"
