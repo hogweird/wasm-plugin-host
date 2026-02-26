@@ -31,7 +31,12 @@ enum Cmd {
         verbose: bool,
     },
     /// Show what a plugin asks for and what its module looks like
-    Inspect { manifest: PathBuf },
+    Inspect {
+        manifest: PathBuf,
+        /// Machine-readable output
+        #[arg(long)]
+        json: bool,
+    },
     /// Write a synthetic test image
     Gen {
         #[arg(value_enum)]
@@ -108,10 +113,52 @@ fn parse_size(s: &str) -> Result<(u32, u32), String> {
     Ok((w, h))
 }
 
-fn inspect(path: &std::path::Path) -> Result<()> {
+/// What the manifest asks for beyond the defaults.
+fn requests(plugin: &Plugin) -> Result<Vec<plughost::policy::Request>> {
+    // asking an empty policy is the easiest way to list them
+    match plugin.resolve(&Policy::default()) {
+        Ok(_) => Ok(Vec::new()),
+        Err(e) => match e.downcast::<plughost::PluginError>() {
+            Ok(plughost::PluginError::NotGranted { missing, .. }) => Ok(missing),
+            Ok(other) => Err(other.into()),
+            Err(e) => Err(e),
+        },
+    }
+}
+
+fn inspect(path: &std::path::Path, json: bool) -> Result<()> {
     let plugin = Plugin::load(path)?;
     let m = &plugin.manifest;
     let size = std::fs::metadata(&plugin.wasm_path)?.len();
+    if json {
+        let params: serde_json::Map<_, _> = m
+            .params
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    serde_json::json!(plughost::manifest::param_text(v)),
+                )
+            })
+            .collect();
+        let out = serde_json::json!({
+            "name": m.name,
+            "version": m.version,
+            "description": m.description,
+            "wasm": plugin.wasm_path,
+            "size": size,
+            "requests": requests(&plugin)?
+                .iter()
+                .map(|r| serde_json::json!({ "what": r.to_string(), "flag": r.flag() }))
+                .collect::<Vec<_>>(),
+            "params": params,
+            "imports": plugin.imports(),
+            "exports": plugin.exports(),
+            "missing_exports": plugin.missing_exports(),
+        });
+        println!("{}", serde_json::to_string_pretty(&out)?);
+        return Ok(());
+    }
     println!(
         "{} {}  ({}, {})",
         m.name,
@@ -120,18 +167,16 @@ fn inspect(path: &std::path::Path) -> Result<()> {
         plughost::error::Bytes(size)
     );
 
-    // asking an empty policy is the easiest way to list the requests
+    if let Some(d) = &m.description {
+        println!("{d}");
+    }
     println!("requests:");
-    match plugin.resolve(&Policy::default()) {
-        Ok(g) => println!("  nothing beyond the defaults ({g})"),
-        Err(e) => match e.downcast_ref::<plughost::PluginError>() {
-            Some(plughost::PluginError::NotGranted { missing, .. }) => {
-                for r in missing {
-                    println!("  {:<40} {}", r.to_string(), r.flag());
-                }
-            }
-            _ => return Err(e),
-        },
+    let reqs = requests(&plugin)?;
+    if reqs.is_empty() {
+        println!("  nothing beyond the defaults");
+    }
+    for r in reqs {
+        println!("  {:<40} {}", r.to_string(), r.flag());
     }
 
     let imports = plugin.imports();
@@ -230,7 +275,7 @@ fn run(cli: Cli) -> Result<()> {
                 );
             }
         }
-        Cmd::Inspect { manifest } => inspect(&manifest)?,
+        Cmd::Inspect { manifest, json } => inspect(&manifest, json)?,
         Cmd::Gen {
             pattern,
             output,

@@ -126,3 +126,14 @@ fn inspect_lists_requests() {
         "{out}"
     );
 }
+
+#[test]
+fn inspect_json() {
+    let dir = bundle("cli-json", "[capabilities]\nenv = [\"A\"]", INVERT_RED);
+    let o = plughost(&["inspect", "plugin.toml", "--json"], &dir);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["name"], "cli-json");
+    assert_eq!(v["requests"][0]["flag"], "--allow env:A");
+    assert_eq!(v["missing_exports"].as_array().unwrap().len(), 0);
+}
