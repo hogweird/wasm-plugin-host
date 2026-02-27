@@ -142,7 +142,9 @@ There's a demo page: `npm run build:web`, serve the repo root
 A plugin exports `memory`, `plugin_abi_version() -> i32` (1), `alloc(len) -> ptr`,
 `dealloc(ptr, len)` and `process(ptr, len, width, height) -> status`. The host
 copies RGBA8 pixels into the buffer from `alloc`, calls `process`, and copies
-them back. Status 0 is success, 1 is bad input, 16+ is plugin-specific.
+them back. Status 0 is success, 1 is bad input, 2 is a bad param, 16+ is
+plugin-specific. The details, including params and what WASI calls see, are in
+[docs/abi.md](docs/abi.md).
 
 Rust plugins get all of that from `crates/plugin-abi`:
 
