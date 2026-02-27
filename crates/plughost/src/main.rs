@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -113,6 +114,15 @@ fn parse_size(s: &str) -> Result<(u32, u32), String> {
     Ok((w, h))
 }
 
+/// Write to stdout; a closed pipe (`| head`) is not an error worth a panic.
+fn print(s: &str) -> Result<()> {
+    use std::io::Write;
+    match std::io::stdout().lock().write_all(s.as_bytes()) {
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        r => Ok(r?),
+    }
+}
+
 /// What the manifest asks for beyond the defaults.
 fn requests(plugin: &Plugin) -> Result<Vec<plughost::policy::Request>> {
     // asking an empty policy is the easiest way to list them
@@ -130,6 +140,13 @@ fn inspect(path: &std::path::Path, json: bool) -> Result<()> {
     let plugin = Plugin::load(path)?;
     let m = &plugin.manifest;
     let size = std::fs::metadata(&plugin.wasm_path)?.len();
+    let mut o = String::new();
+    // writing to a String can't fail
+    macro_rules! out {
+        ($($t:tt)*) => {
+            let _ = writeln!(o, $($t)*);
+        };
+    }
     if json {
         let params: serde_json::Map<_, _> = m
             .params
@@ -156,10 +173,9 @@ fn inspect(path: &std::path::Path, json: bool) -> Result<()> {
             "exports": plugin.exports(),
             "missing_exports": plugin.missing_exports(),
         });
-        println!("{}", serde_json::to_string_pretty(&out)?);
-        return Ok(());
+        return print(&format!("{}\n", serde_json::to_string_pretty(&out)?));
     }
-    println!(
+    out!(
         "{} {}  ({}, {})",
         m.name,
         m.version,
@@ -168,30 +184,30 @@ fn inspect(path: &std::path::Path, json: bool) -> Result<()> {
     );
 
     if let Some(d) = &m.description {
-        println!("{d}");
+        out!("{d}");
     }
-    println!("requests:");
+    out!("requests:");
     let reqs = requests(&plugin)?;
     if reqs.is_empty() {
-        println!("  nothing beyond the defaults");
+        out!("  nothing beyond the defaults");
     }
     for r in reqs {
-        println!("  {:<40} {}", r.to_string(), r.flag());
+        out!("  {:<40} {}", r.to_string(), r.flag());
     }
 
     let imports = plugin.imports();
     if imports.is_empty() {
-        println!("imports: none");
+        out!("imports: none");
     } else {
-        println!("imports:");
+        out!("imports:");
         for i in imports {
-            println!("  {i}");
+            out!("  {i}");
         }
     }
     if !m.params.is_empty() {
-        println!("params:");
+        out!("params:");
         for (k, v) in &m.params {
-            println!("  {k} = {v}");
+            out!("  {k} = {v}");
         }
     }
     let missing = plugin.missing_exports();
@@ -200,8 +216,8 @@ fn inspect(path: &std::path::Path, json: bool) -> Result<()> {
     } else {
         format!("missing {}", missing.join(", "))
     };
-    println!("exports: {}  [{abi}]", plugin.exports().join(", "));
-    Ok(())
+    out!("exports: {}  [{abi}]", plugin.exports().join(", "));
+    print(&o)
 }
 
 /// Exit codes, so scripts can tell "you didn't allow it" from "it broke".
