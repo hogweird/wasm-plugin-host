@@ -74,6 +74,22 @@ plugin 'needy' asks for things that were not granted:
 pass the flags above, or -y to grant everything it asks for
 ```
 
+Grants you always give can live in a policy file instead (see
+[examples/policy.toml](examples/policy.toml)):
+
+```toml
+[plugins.grain]
+allow = ["env:GRAIN_SEED", "clock"]
+
+[plugins.palette]
+allow = ["fs:/palettes"]
+mounts = { "/palettes" = "my-palettes" }
+```
+
+`--partial` runs the plugin anyway with only what was granted, warning about the
+rest. Whether that's useful depends on the plugin; `grain` falls back to a fixed
+seed, `palette` just fails with a message saying it can't read its palette.
+
 What a plugin gets when something is *not* granted:
 
 | capability | not granted |

@@ -1,0 +1,20 @@
+# Standing grants for plughost, so the usual plugins don't need a pile of
+# --allow flags every time:
+#
+#   plughost run --policy examples/policy.toml dist/grain/plugin.toml in.png out.png
+#
+# Keys under [plugins] are manifest names. Flags on the command line add to
+# whatever is here.
+
+[defaults]
+# nothing gets more than this, whatever its manifest says
+max_memory = "128MiB"
+max_fuel = 5_000_000_000
+
+[plugins.grain]
+allow = ["env:GRAIN_SEED", "clock"]
+
+[plugins.palette]
+allow = ["fs:/palettes"]
+# use your own palettes instead of the bundled ones (relative to this file)
+# mounts = { "/palettes" = "../my-palettes" }
