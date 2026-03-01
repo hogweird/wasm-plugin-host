@@ -58,6 +58,17 @@ pub enum PluginError {
         expected: i32,
     },
 
+    #[error(
+        "the image needs {} but plugin '{plugin}' may only use {} in total; raise its memory limit",
+        Bytes(*size),
+        Bytes(*limit)
+    )]
+    ImageTooLarge {
+        plugin: String,
+        size: u64,
+        limit: u64,
+    },
+
     #[error("plugin '{plugin}' could not allocate {} for the image", Bytes(*size))]
     AllocFailed { plugin: String, size: u64 },
 

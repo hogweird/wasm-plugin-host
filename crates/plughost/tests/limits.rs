@@ -92,3 +92,19 @@ fn spinning_after_a_refused_grow_is_still_out_of_fuel() {
         "{err:#}"
     );
 }
+
+#[test]
+fn image_bigger_than_the_whole_limit() {
+    let p = plugin(
+        "[capabilities]\nmemory = \"1MiB\"",
+        &wat_plugin("(i32.const 0)"),
+    );
+    let mut px = checker(600, 600); // 1.4 MiB of pixels
+    let err = run(&p, &mut px, 600, 600).unwrap_err();
+    match err.downcast_ref::<PluginError>() {
+        Some(e @ PluginError::ImageTooLarge { .. }) => {
+            assert!(e.to_string().contains("needs 1.4 MiB"), "{e}");
+        }
+        _ => panic!("unexpected {err:#}"),
+    }
+}

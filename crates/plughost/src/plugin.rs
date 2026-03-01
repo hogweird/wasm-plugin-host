@@ -294,6 +294,16 @@ impl Plugin {
     ) -> Result<RunStats> {
         let budget = granted.fuel;
         let max_memory = granted.max_memory;
+        // the pixels have to fit in the plugin's memory along with everything
+        // else; no point starting if they can't even fit on their own
+        if rgba.len() as u64 > max_memory {
+            return Err(PluginError::ImageTooLarge {
+                plugin: self.name(),
+                size: rgba.len() as u64,
+                limit: max_memory,
+            }
+            .into());
+        }
 
         let mut wasi = WasiCtxBuilder::new();
         // p1 has no way to open sockets anyway, this is belt and braces
