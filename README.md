@@ -10,8 +10,14 @@ plughost run dist/boxblur/plugin.toml in.png out.png
 
 ## Building
 
-Needs Rust (1.89+) with the `wasm32-unknown-unknown` target, and Node 24 for the
-AssemblyScript plugins.
+Needs Rust (1.89+) with the `wasm32-unknown-unknown` and `wasm32-wasip1`
+targets, and Node 24 for the AssemblyScript plugins and the browser host.
+
+```sh
+rustup target add wasm32-unknown-unknown wasm32-wasip1
+```
+
+Then:
 
 ```sh
 cargo build --release            # the host, target/release/plughost
