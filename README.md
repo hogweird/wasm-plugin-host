@@ -162,12 +162,50 @@ them back. Status 0 is success, 1 is bad input, 2 is a bad param, 16+ is
 plugin-specific. The details, including params and what WASI calls see, are in
 [docs/abi.md](docs/abi.md).
 
-Rust plugins get all of that from `crates/plugin-abi`:
+## Writing a plugin
+
+Rust: a `cdylib` crate depending on `crates/plugin-abi`, which provides the
+exports. Copy `plugins/rust/invert` and change the function:
 
 ```rust
-fn invert(img: &mut plugin_abi::Image) -> Result<(), i32> { ... }
-plugin_abi::export_filter!(invert);
+use plugin_abi::{Image, status};
+
+fn posterize(img: &mut Image) -> Result<(), i32> {
+    let levels: u32 = img.params.get_or("levels", 4)?;
+    if !(2..=256).contains(&levels) {
+        return Err(status::BAD_PARAM);
+    }
+    let step = 255 / (levels - 1);
+    for p in img.pixels() {
+        for c in &mut p[..3] {
+            *c = ((*c as u32 + step / 2) / step * step).min(255) as u8;
+        }
+    }
+    Ok(())
+}
+
+plugin_abi::export_filter!(posterize);
 ```
+
+with `[params] levels = 4` in its `plugin.toml`. Plugins that use WASI (env,
+clock, files) set `target = "wasm32-wasip1"` under `[package.metadata.plughost]`
+so the build script picks the right target; see `plugins/rust/grain`.
+
+AssemblyScript: a file in `plugins/as/assembly/` that re-exports the ABI bits
+and has a `process`, plus `plugins/as/<name>.toml`:
+
+```ts
+import { BAD_INPUT, OK, badInput } from "./abi";
+export { alloc, dealloc, plugin_abi_version } from "./abi";
+
+export function process(ptr: usize, len: usize, width: u32, height: u32): i32 {
+  if (badInput(ptr, len, width, height)) return BAD_INPUT;
+  for (let p = ptr; p < ptr + len; p += 4) store<u8>(p, 0); // no more red
+  return OK;
+}
+```
+
+Anything else that compiles to wasm32 works too if it exports the right things.
 
 ## License
 
