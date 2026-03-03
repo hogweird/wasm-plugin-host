@@ -5,6 +5,7 @@ pub mod image;
 pub mod manifest;
 pub mod plugin;
 pub mod policy;
+mod sandbox;
 pub mod synth;
 
 pub use error::PluginError;
