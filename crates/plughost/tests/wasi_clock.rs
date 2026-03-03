@@ -1,21 +1,19 @@
 mod common;
 
-use common::{checker, manifest, wat_plugin};
+use common::{checker, manifest, wat_plugin, with_wasi};
 use plughost::{Plugin, Policy};
 
 /// first byte: 1 if the realtime clock reads anything after the epoch
 fn clock_probe() -> String {
-    wat_plugin(
+    let wat = wat_plugin(
         r#"
         (drop (call $clock_time_get (i32.const 0) (i64.const 1) (i32.const 0)))
         (i32.store8 (local.get $ptr) (i64.ne (i64.load (i32.const 0)) (i64.const 0)))
         (i32.const 0)"#,
-    )
-    .replacen(
-        "(module",
-        r#"(module (import "wasi_snapshot_preview1" "clock_time_get"
-            (func $clock_time_get (param i32 i64 i32) (result i32)))"#,
-        1,
+    );
+    with_wasi(
+        wat,
+        &[("clock_time_get", "(param i32 i64 i32) (result i32)")],
     )
 }
 

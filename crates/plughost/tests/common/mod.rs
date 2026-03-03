@@ -29,6 +29,19 @@ pub fn wat_plugin(process_body: &str) -> String {
     )
 }
 
+/// Add `wasi_snapshot_preview1` imports to a module from [`wat_plugin`].
+/// Each one is (name, signature) and gets `$name` as its function id:
+/// `with_wasi(wat, &[("fd_write", "(param i32 i32 i32 i32) (result i32)")])`
+pub fn with_wasi(wat: String, imports: &[(&str, &str)]) -> String {
+    let decls: String = imports
+        .iter()
+        .map(|(name, sig)| {
+            format!("\n  (import \"wasi_snapshot_preview1\" \"{name}\" (func ${name} {sig}))")
+        })
+        .collect();
+    wat.replacen("(module", &format!("(module{decls}"), 1)
+}
+
 pub fn manifest(extra: &str) -> Manifest {
     Manifest::parse(&format!(
         "name = \"test\"\nversion = \"0.0.0\"\nentry = \"test.wasm\"\n{extra}"

@@ -2,7 +2,7 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{checker, plugin, run, wat_plugin};
+use common::{checker, plugin, run, wat_plugin, with_wasi};
 
 /// poll_oneoff with one relative clock subscription of `secs` seconds;
 /// byte 0 = errno
@@ -21,11 +21,9 @@ fn sleep_probe(secs: u64) -> String {
         (i32.const 0)"#,
         ns = secs * 1_000_000_000
     );
-    wat_plugin(&body).replacen(
-        "(module",
-        r#"(module (import "wasi_snapshot_preview1" "poll_oneoff"
-            (func $poll_oneoff (param i32 i32 i32 i32) (result i32)))"#,
-        1,
+    with_wasi(
+        wat_plugin(&body),
+        &[("poll_oneoff", "(param i32 i32 i32 i32) (result i32)")],
     )
 }
 

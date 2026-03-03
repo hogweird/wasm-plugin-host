@@ -1,6 +1,6 @@
 mod common;
 
-use common::{checker, plugin, run, wat_plugin};
+use common::{checker, plugin, run, wat_plugin, with_wasi};
 use plughost::PluginError;
 
 const INVERT: &str = r#"
@@ -110,12 +110,10 @@ fn wasi_imports_link() {
         (drop (call $environ_sizes_get (i32.const 0) (i32.const 4)))
         (i32.store8 (local.get $ptr) (i32.load (i32.const 0)))
         (i32.const 0)"#,
-    )
-    .replacen(
-        "(module",
-        r#"(module (import "wasi_snapshot_preview1" "environ_sizes_get"
-            (func $environ_sizes_get (param i32 i32) (result i32)))"#,
-        1,
+    );
+    let wat = with_wasi(
+        wat,
+        &[("environ_sizes_get", "(param i32 i32) (result i32)")],
     );
     let p = plugin("", &wat);
     let mut px = checker(2, 2);
