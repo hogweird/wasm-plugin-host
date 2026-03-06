@@ -196,3 +196,20 @@ fn params_without_configure_export() {
         e => panic!("unexpected {e}"),
     }
 }
+
+#[test]
+fn alloc_pointing_outside_memory() {
+    // a "bump allocator" that hands out an address past the end of memory
+    let wat = wat_plugin("(i32.const 0)").replace(
+        "(global $heap (mut i32) (i32.const 1024))",
+        "(global $heap (mut i32) (i32.const 0x7fff0000))",
+    );
+    let p = plugin("", &wat);
+    let mut px = checker(2, 2);
+    match err_of(run(&p, &mut px, 2, 2)) {
+        e @ PluginError::BadPointer { .. } => {
+            assert!(e.to_string().contains("alloc returned 0x7fff0000"), "{e}");
+        }
+        e => panic!("unexpected {e}"),
+    }
+}

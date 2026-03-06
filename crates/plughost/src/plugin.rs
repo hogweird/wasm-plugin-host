@@ -313,17 +313,8 @@ impl Plugin {
                 text.push_str(v);
                 text.push('\n');
             }
-            let len = text.len() as i32;
-            let ptr = alloc.call(&mut *store, len)?;
-            if ptr == 0 {
-                return Err(PluginError::AllocFailed {
-                    plugin: self.name(),
-                    size: len as u64,
-                }
-                .into());
-            }
-            memory.write(&mut *store, ptr as u32 as usize, text.as_bytes())?;
-            let rc = configure.call(&mut *store, (ptr, len))?;
+            let ptr = self.copy_in(store, memory, &alloc, text.as_bytes())?;
+            let rc = configure.call(&mut *store, (ptr, text.len() as i32))?;
             if rc != 0 {
                 return Err(PluginError::Status {
                     plugin: self.name(),
@@ -341,18 +332,7 @@ impl Plugin {
             .map_err(|_| missing("process"))?;
 
         let len = i32::try_from(rgba.len()).context("image too large for a 32-bit plugin")?;
-        let ptr = alloc.call(&mut *store, len)?;
-        if ptr == 0 {
-            return Err(PluginError::AllocFailed {
-                plugin: self.name(),
-                size: len as u64,
-            }
-            .into());
-        }
-        // pointers are u32 on the guest side; `as usize` on the i32 would
-        // sign-extend anything above 2 GiB
-        let ptr_u = ptr as u32 as usize;
-        memory.write(&mut *store, ptr_u, rgba)?;
+        let ptr = self.copy_in(store, memory, &alloc, rgba)?;
         let rc = process.call(&mut *store, (ptr, len, width as i32, height as i32))?;
         if rc != 0 {
             return Err(PluginError::Status {
@@ -362,8 +342,44 @@ impl Plugin {
             }
             .into());
         }
-        memory.read(&*store, ptr_u, rgba)?;
+        memory.read(&*store, ptr as u32 as usize, rgba)?;
         dealloc.call(&mut *store, (ptr, len))?;
         Ok(())
+    }
+
+    /// alloc() room inside the plugin and copy `bytes` there. Checks the
+    /// pointer it hands back actually points into its memory, so a broken
+    /// allocator gets blamed by name instead of as a generic trap.
+    fn copy_in(
+        &self,
+        store: &mut Store<HostState>,
+        memory: wasmtime::Memory,
+        alloc: &wasmtime::TypedFunc<i32, i32>,
+        bytes: &[u8],
+    ) -> Result<i32> {
+        let len = bytes.len() as u64;
+        let ptr = alloc.call(&mut *store, len as i32)?;
+        if ptr == 0 {
+            return Err(PluginError::AllocFailed {
+                plugin: self.name(),
+                size: len,
+            }
+            .into());
+        }
+        // pointers are u32 on the guest side; `as usize` on the i32 would
+        // sign-extend anything above 2 GiB
+        let start = ptr as u32 as u64;
+        let size = memory.data_size(&*store) as u64;
+        if start + len > size {
+            return Err(PluginError::BadPointer {
+                plugin: self.name(),
+                ptr: start,
+                len,
+                memory: size,
+            }
+            .into());
+        }
+        memory.write(&mut *store, start as usize, bytes)?;
+        Ok(ptr)
     }
 }

@@ -72,6 +72,17 @@ pub enum PluginError {
     #[error("plugin '{plugin}' could not allocate {} for the image", Bytes(*size))]
     AllocFailed { plugin: String, size: u64 },
 
+    #[error(
+        "plugin '{plugin}': alloc returned {ptr:#x} for {len} bytes, but its memory is only {}",
+        Bytes(*memory)
+    )]
+    BadPointer {
+        plugin: String,
+        ptr: u64,
+        len: u64,
+        memory: u64,
+    },
+
     #[error("plugin '{plugin}' failed with status {code}: {}{}", describe_status(*code), said(stderr))]
     Status {
         plugin: String,
