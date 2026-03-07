@@ -14,9 +14,17 @@ pub enum Pattern {
     Noise,
 }
 
+pub const DEFAULT_SEED: u32 = 0x2545_f491;
+
 pub fn render(pattern: Pattern, width: u32, height: u32) -> Image {
+    render_seeded(pattern, width, height, DEFAULT_SEED)
+}
+
+/// Same, with a seed for the noise pattern (the others ignore it).
+pub fn render_seeded(pattern: Pattern, width: u32, height: u32, seed: u32) -> Image {
     let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
-    let mut rng = 0x2545_f491_u32;
+    // xorshift never leaves 0
+    let mut rng = seed.max(1);
     for y in 0..height {
         for x in 0..width {
             let px = match pattern {
@@ -81,6 +89,17 @@ mod tests {
         assert_eq!(
             render(Pattern::Noise, 8, 8).rgba,
             render(Pattern::Noise, 8, 8).rgba
+        );
+    }
+
+    #[test]
+    fn seeds() {
+        let a = render_seeded(Pattern::Noise, 8, 8, 1).rgba;
+        assert_ne!(a, render_seeded(Pattern::Noise, 8, 8, 2).rgba);
+        assert_eq!(render_seeded(Pattern::Noise, 8, 8, 0).rgba, a);
+        assert_eq!(
+            render(Pattern::Checker, 8, 8).rgba,
+            render_seeded(Pattern::Checker, 8, 8, 9).rgba
         );
     }
 

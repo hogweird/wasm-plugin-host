@@ -46,6 +46,9 @@ enum Cmd {
         /// WIDTHxHEIGHT
         #[arg(long, default_value = "256x256", value_parser = parse_size)]
         size: (u32, u32),
+        /// Seed for the noise pattern
+        #[arg(long, default_value_t = synth::DEFAULT_SEED)]
+        seed: u32,
     },
 }
 
@@ -296,8 +299,9 @@ fn run(cli: Cli) -> Result<()> {
             pattern,
             output,
             size: (w, h),
+            seed,
         } => {
-            let img = synth::render(pattern, w, h);
+            let img = synth::render_seeded(pattern, w, h, seed);
             image::save_png(&output, &img)?;
         }
     }
