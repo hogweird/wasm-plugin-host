@@ -33,7 +33,14 @@ describe("dist bundles", () => {
     const p = await bundle("boxblur-as");
     if (!p) return;
     await expect(p.process({ width: 1, height: 1, data: new Uint8Array(4) }, { params: { radios: "1" } })).rejects.toThrow(
-      "has no param 'radios'",
+      "has no param 'radios' (it has: radius)",
+    );
+    await expect(
+      p.process({ width: 1, height: 1, data: new Uint8Array(4) }, { params: { radius: "1\nradius=9" } }),
+    ).rejects.toThrow("can't contain newlines");
+    // inherited object keys aren't params either
+    await expect(p.process({ width: 1, height: 1, data: new Uint8Array(4) }, { params: { toString: "1" } })).rejects.toThrow(
+      "has no param 'toString'",
     );
   });
 

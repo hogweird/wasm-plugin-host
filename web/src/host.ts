@@ -57,7 +57,11 @@ export class Plugin {
     const merged: Params = {};
     for (const [k, v] of Object.entries(this.manifest.params ?? {})) merged[k] = String(v);
     for (const [k, v] of Object.entries(params)) {
-      if (!(k in merged)) throw new PluginError(this.manifest.name, `has no param '${k}'`);
+      if (!Object.hasOwn(merged, k)) {
+        const known = Object.keys(merged).join(", ") || "none";
+        throw new PluginError(this.manifest.name, `has no param '${k}' (it has: ${known})`);
+      }
+      if (v.includes("\n")) throw new PluginError(this.manifest.name, `param '${k}' can't contain newlines`);
       merged[k] = v;
     }
     try {
