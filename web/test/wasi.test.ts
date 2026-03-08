@@ -133,3 +133,21 @@ export function process(ptr: usize, len: usize, w: u32, h: u32): i32 {
     await p.process({ width: 1, height: 1, data: new Uint8Array(4) });
   });
 });
+
+describe("lifecycle", () => {
+  it("_initialize runs before anything else", async () => {
+    // plugin_abi_version only says 1 once _initialize has run
+    const out = await asc.compileString(
+      `
+let ready: i32 = 0;
+export function _initialize(): void { ready = 1; }
+export function plugin_abi_version(): i32 { return ready; }
+export function alloc(len: usize): usize { return heap.alloc(len); }
+export function dealloc(ptr: usize, len: usize): void {}
+export function process(ptr: usize, len: usize, w: u32, h: u32): i32 { return 0; }`,
+      { runtime: "stub", use: ["abort="] },
+    );
+    const p = await Plugin.load(manifest(""), out.binary!);
+    await p.process({ width: 1, height: 1, data: new Uint8Array(4) });
+  });
+});

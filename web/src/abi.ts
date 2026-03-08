@@ -59,11 +59,12 @@ export function runFilter(
   height: number,
   params: Params = {},
 ): void {
+  // wasi reactors need their constructors run before anything else
+  ex._initialize?.();
   const version = ex.plugin_abi_version();
   if (version !== ABI_VERSION) {
     throw new PluginError(plugin, `speaks ABI v${version}, this host speaks v${ABI_VERSION}`);
   }
-  ex._initialize?.();
 
   const keys = Object.keys(params);
   if (keys.length > 0) {
