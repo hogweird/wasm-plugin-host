@@ -137,6 +137,21 @@ and an allowlist doesn't help much once the allowed host is one the plugin
 author controls. For filters there's no good reason to have it, so for now
 there's no way to ask.
 
+### What this doesn't protect against
+
+- **Bugs in wasmtime or cranelift.** The sandbox is only as good as they are.
+  Keep wasmtime current (it's pinned to 40.x here because 41+ wants a newer
+  rustc than this builds with).
+- **Wall-clock time.** Fuel counts instructions, not seconds. A plugin can't
+  sleep (`poll_oneoff` is stubbed) but slow host calls still take real time.
+- **The host itself.** A huge image is decoded before the plugin ever runs;
+  `plughost` refuses images that can't fit in the plugin's memory limit, but
+  the decode has already happened by then.
+- **Side channels.** A plugin with `random_get` and enough fuel can do timing
+  experiments. Not a concern for image filters, but it isn't prevented.
+- **What you grant.** `-y` grants whatever the manifest asks for, and an `rw`
+  directory is writable. Read the `inspect` output first.
+
 ## Browser host
 
 `web/` is the same thing in TypeScript, for running plugins in a page (or node).
