@@ -11,11 +11,18 @@ fn parse_palette(text: &str) -> Result<Vec<[u8; 3]>, String> {
             continue;
         }
         let hex = line.trim_start_matches('#');
-        let v = u32::from_str_radix(hex, 16)
-            .ok()
-            .filter(|_| hex.len() == 6)
-            .ok_or_else(|| format!("line {}: not a colour: {line:?}", i + 1))?;
-        out.push([(v >> 16) as u8, (v >> 8) as u8, v as u8]);
+        let bad = || format!("line {}: not a colour: {line:?}", i + 1);
+        let v = u32::from_str_radix(hex, 16).map_err(|_| bad())?;
+        match hex.len() {
+            6 => out.push([(v >> 16) as u8, (v >> 8) as u8, v as u8]),
+            // #rgb, each digit doubled like css does
+            3 => out.push([
+                0x11 * (v >> 8) as u8,
+                0x11 * ((v >> 4) & 0xf) as u8,
+                0x11 * (v & 0xf) as u8,
+            ]),
+            _ => return Err(bad()),
+        }
     }
     if out.is_empty() {
         return Err("palette is empty".into());
@@ -65,7 +72,9 @@ mod tests {
     fn parses() {
         let pal = parse_palette("# comment\n#ff0000\n\n00ff00\n").unwrap();
         assert_eq!(pal, vec![[255, 0, 0], [0, 255, 0]]);
-        assert!(parse_palette("#fff\n").is_err());
+        assert_eq!(parse_palette("#fa0\n").unwrap(), vec![[0xff, 0xaa, 0x00]]);
+        assert!(parse_palette("#ffff\n").is_err());
+        assert!(parse_palette("#ggg\n").is_err());
         assert!(parse_palette("# nothing\n").is_err());
     }
 
