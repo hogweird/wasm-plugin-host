@@ -39,3 +39,5 @@ jobs:
       - run: npm run build:as
       - run: cargo test --workspace
       - run: npm test
+      - name: demo (every bundle on synthetic images)
+        run: cargo build --release -p plughost && ./scripts/demo.sh
