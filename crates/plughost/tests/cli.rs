@@ -137,3 +137,57 @@ fn inspect_json() {
     assert_eq!(v["requests"][0]["flag"], "--allow env:A");
     assert_eq!(v["missing_exports"].as_array().unwrap().len(), 0);
 }
+
+#[test]
+fn mount_overrides_the_bundled_dir() {
+    let bundle = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dist/palette");
+    if !bundle.join("plugin.toml").exists() {
+        eprintln!("skipping: palette not built");
+        return;
+    }
+    let dir = tempdir("cli-mount");
+    std::fs::create_dir(dir.join("mine")).unwrap();
+    // a one-colour palette that only exists in the user's dir
+    std::fs::write(dir.join("mine/red.txt"), "#f00\n").unwrap();
+    plughost(&["gen", "noise", "in.png", "--size", "8x8"], &dir);
+    let manifest = bundle.join("plugin.toml");
+    let manifest = manifest.to_str().unwrap();
+
+    // the bundled dir has no red.txt
+    let o = plughost(
+        &[
+            "run",
+            manifest,
+            "in.png",
+            "out.png",
+            "--allow",
+            "fs:/palettes",
+            "-p",
+            "palette=red",
+        ],
+        &dir,
+    );
+    assert_eq!(o.status.code(), Some(4), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("cannot read /palettes/red.txt"),
+        "{}",
+        stderr(&o)
+    );
+
+    let o = plughost(
+        &[
+            "run",
+            manifest,
+            "in.png",
+            "out.png",
+            "--mount",
+            "/palettes=mine",
+            "-p",
+            "palette=red",
+        ],
+        &dir,
+    );
+    assert!(o.status.success(), "{}", stderr(&o));
+    let out = plughost::image::load_png(&dir.join("out.png")).unwrap();
+    assert!(out.rgba.chunks(4).all(|p| p[..3] == [255, 0, 0]));
+}
