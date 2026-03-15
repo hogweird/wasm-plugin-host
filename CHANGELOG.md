@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-03-15)
 
-Nothing has been tagged yet. Roughly what exists, as of 2026-03-01:
+First version worth a number.
 
 ### Host (`plughost`)
 - `run`, `inspect` (with `--json`) and `gen` (synthetic test images).
@@ -15,11 +15,15 @@ Nothing has been tagged yet. Roughly what exists, as of 2026-03-01:
 - Only `wasi_snapshot_preview1` imports; `poll_oneoff` stubbed out.
 - Plugin stderr captured and shown on failure.
 - Exit codes: 3 not granted, 4 plugin failed.
-- wasmtime 40.
+- Images that can't fit in the plugin's memory limit are refused up front;
+  a bogus pointer from `alloc` is reported as such.
+- `gen --seed` for the noise pattern.
+- wasmtime 40.0.4.
 
 ### Plugins
 - grayscale, invert, sepia, boxblur in Rust and AssemblyScript (byte-identical).
-- grain (env + clock) and palette (ro directory), Rust only.
+- grain (env + clock) and palette (ro directory, `#rgb` or `#rrggbb` lines),
+  Rust only.
 
 ### Browser host
 - Same ABI, manifests and grant rules in TypeScript. No filesystem, no fuel,
