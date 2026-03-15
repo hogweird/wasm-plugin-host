@@ -92,6 +92,9 @@ allow = ["fs:/palettes"]
 mounts = { "/palettes" = "my-palettes" }
 ```
 
+`--mount` paths are relative to where you run `plughost`; `mounts` in a policy
+file are relative to the policy file.
+
 `--partial` runs the plugin anyway with only what was granted, warning about the
 rest. Whether that's useful depends on the plugin; `grain` falls back to a fixed
 seed, `palette` just fails with a message saying it can't read its palette.
@@ -147,8 +150,8 @@ there's no way to ask.
 - **The host itself.** A huge image is decoded before the plugin ever runs;
   `plughost` refuses images that can't fit in the plugin's memory limit, but
   the decode has already happened by then.
-- **Side channels.** A plugin with `random_get` and enough fuel can do timing
-  experiments. Not a concern for image filters, but it isn't prevented.
+- **Side channels.** A plugin that's granted the clock can do timing
+  experiments. Not a concern for image filters, but nothing stops it.
 - **What you grant.** `-y` grants whatever the manifest asks for, and an `rw`
   directory is writable. Read the `inspect` output first.
 
