@@ -24,7 +24,8 @@ export interface WasiOptions {
 
 export class Wasi {
   memory: WebAssembly.Memory | null = null;
-  private stderrBytes: number[] = [];
+  private stderrChunks: Uint8Array[] = [];
+  private stderrLen = 0;
   private readonly env: Uint8Array[];
 
   constructor(private readonly opts: WasiOptions = {}) {
@@ -33,7 +34,13 @@ export class Wasi {
   }
 
   get stderr(): string {
-    return new TextDecoder().decode(new Uint8Array(this.stderrBytes));
+    const all = new Uint8Array(this.stderrLen);
+    let off = 0;
+    for (const c of this.stderrChunks) {
+      all.set(c, off);
+      off += c.length;
+    }
+    return new TextDecoder().decode(all);
   }
 
   private view(): DataView {
@@ -99,10 +106,11 @@ export class Wasi {
           const ptr = v.getUint32(iovs + i * 8, true);
           const len = v.getUint32(iovs + i * 8 + 4, true);
           // stdout is dropped, stderr kept up to a limit (like the rust host)
-          if (fd === 2) {
-            const room = STDERR_CAPACITY - this.stderrBytes.length;
-            const chunk = this.bytes().subarray(ptr, ptr + Math.min(len, room));
-            this.stderrBytes.push(...chunk);
+          if (fd === 2 && this.stderrLen < STDERR_CAPACITY) {
+            const take = Math.min(len, STDERR_CAPACITY - this.stderrLen);
+            // slice, not subarray: memory.buffer can be replaced by a grow
+            this.stderrChunks.push(this.bytes().slice(ptr, ptr + take));
+            this.stderrLen += take;
           }
           total += len;
         }
