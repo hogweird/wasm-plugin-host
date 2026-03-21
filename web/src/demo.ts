@@ -2,7 +2,7 @@
 // Serve the repo root (python3 -m http.server) and open /web/.
 
 import { PluginError } from "./abi.js";
-import { NotGrantedError, Plugin, type Policy, parseManifest } from "./host.js";
+import { NotGrantedError, Plugin, type Policy, parseManifest, requests } from "./host.js";
 import { type Pattern, render } from "./synth.js";
 
 const PLUGINS = [...["grayscale", "invert", "sepia", "boxblur"].flatMap((n) => [n, `${n}-as`]), "grain", "palette"];
@@ -29,6 +29,8 @@ async function loadPlugin(name: string): Promise<Plugin> {
 }
 
 function showParams(p: Plugin) {
+  const asks = requests(p.manifest);
+  $<HTMLParagraphElement>("asks").textContent = `asks for: ${asks.length ? asks.join(", ") : "nothing"}`;
   paramsBox.replaceChildren();
   for (const [k, v] of Object.entries(p.manifest.params)) {
     const label = document.createElement("label");

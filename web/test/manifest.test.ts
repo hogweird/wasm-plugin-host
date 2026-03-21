@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseManifest, parseSize } from "../src/manifest.js";
+import { requests } from "../src/policy.js";
 
 const base = 'name = "t"\nversion = "0.1.0"\nentry = "t.wasm"\n';
 
@@ -32,6 +33,14 @@ describe("manifest", () => {
       'bogus = "key"',
     ];
     for (const b of bad) expect(() => parseManifest(base + b), b).toThrow();
+  });
+
+  it("lists what it asks for", () => {
+    const m = parseManifest(
+      base + '[capabilities]\nenv = ["A"]\nclock = true\nmemory = 1024\n[[capabilities.fs]]\nguest = "/p"\n',
+    );
+    expect(requests(m)).toEqual(["env A", "clock", "fs /p (ro)", "memory 1024 bytes"]);
+    expect(requests(parseManifest(base))).toEqual([]);
   });
 
   it("sizes", () => {

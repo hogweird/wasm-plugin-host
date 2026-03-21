@@ -35,6 +35,16 @@ export class NotGrantedError extends Error {
   }
 }
 
+/** Everything a manifest asks for, in the same words as the errors use. */
+export function requests(manifest: Manifest): string[] {
+  const caps = manifest.capabilities;
+  const out = caps.env.map((e) => `env ${e}`);
+  if (caps.clock) out.push("clock");
+  for (const f of caps.fs) out.push(`fs ${f.guest} (${f.mode})`);
+  if (caps.memory !== undefined) out.push(`memory ${caps.memory} bytes`);
+  return out;
+}
+
 export function resolve(manifest: Manifest, policy: Policy = {}): Granted {
   const caps = manifest.capabilities;
   const missing: string[] = [];

@@ -6,7 +6,7 @@ import { type Policy, resolve } from "./policy.js";
 import { WASI_MODULE, Wasi } from "./wasi.js";
 
 export { parseManifest, type Manifest } from "./manifest.js";
-export { NotGrantedError, type Policy } from "./policy.js";
+export { NotGrantedError, type Policy, requests } from "./policy.js";
 
 export interface RunResult {
   stderr: string;
