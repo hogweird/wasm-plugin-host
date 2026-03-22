@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- web: the demo page shows what a plugin asks for before you run it.
+- web: plugin stderr kept as byte chunks (was a `number[]`).
+- Looked at vitest 4.1: it brings a different bundler with its own native
+  binaries. Staying on 4.0.x for now.
+
 ## 0.1.0 (2026-03-15)
 
 First version worth a number.
