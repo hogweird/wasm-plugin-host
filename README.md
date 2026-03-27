@@ -41,15 +41,26 @@ plughost run dist/sepia/plugin.toml grad.png sepia.png
 plughost run dist/boxblur-as/plugin.toml check.png blurred.png -v
 ```
 
-Plugins so far: `grayscale`, `invert`, `sepia`, `boxblur`, each in Rust
-(`plugins/rust/`) and AssemblyScript (`plugins/as/`). The two versions produce
-identical bytes; there's a test for that.
+Plugins: `grayscale`, `invert`, `sepia`, `boxblur`, each in Rust
+(`plugins/rust/`) and AssemblyScript (`plugins/as/`), which produce identical
+bytes (there's a test for that). Plus two Rust-only ones that need
+capabilities: `grain` (env + clock) and `palette` (a read-only directory).
+
+```sh
+GRAIN_SEED=7 plughost run dist/grain/plugin.toml grad.png grainy.png --allow env:GRAIN_SEED --allow clock
+plughost run dist/palette/plugin.toml grad.png cga.png --allow fs:/palettes -p palette=cga
+plughost inspect dist/grain/plugin.toml     # what it asks for, before you grant it
+```
+
+`scripts/demo.sh` runs every bundle over a few synthetic images into
+`out/demo/`.
 
 ## Manifest
 
 ```toml
 name = "example"
 version = "0.1.0"
+description = "optional, shown by inspect"
 entry = "example.wasm"        # relative to this file
 
 [capabilities]
@@ -62,7 +73,12 @@ fuel = 500_000_000            # CPU budget per run (default 2e9)
 guest = "/luts"               # where the plugin sees it
 mode = "ro"                   # ro | rw
 default = "luts"              # host dir, relative to the manifest, inside the bundle
+
+[params]                      # passed to configure(); override with -p key=value
+strength = 3
 ```
+
+Unknown keys are errors, so a typo'd capability doesn't silently vanish.
 
 ## Permissions
 
@@ -71,7 +87,7 @@ allowed, `plughost run` refuses to start and prints the flags that would allow
 it:
 
 ```
-plugin 'needy' asks for things that were not granted:
+error: plugin 'needy' asks for things that were not granted:
     env GRAIN_SEED                         --allow env:GRAIN_SEED
     clock                                  --allow clock
     fs /luts (ro) from dist/needy/luts     --allow fs:/luts
@@ -172,7 +188,8 @@ Differences from the Rust host:
 
 - there is no filesystem, so a plugin that asks for `fs` can't be granted it;
 - env values come from the page (`policy.env`), not from a process environment;
-- no fuel. A plugin that loops forever will hang the thread it runs on.
+- no fuel. A plugin that loops forever will hang the thread it runs on;
+- the memory limit is checked after the run, since the plugin owns its memory.
 
 There's a demo page: `npm run build:web`, serve the repo root
 (`python3 -m http.server`) and open `/web/`.
